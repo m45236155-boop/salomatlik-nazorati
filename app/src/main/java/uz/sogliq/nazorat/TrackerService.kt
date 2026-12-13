@@ -106,7 +106,8 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
         val n = Notification.Builder(this, CH_BG)
             .setSmallIcon(R.drawable.ic_stat).setColor(Ui.GREEN)
             .setContentTitle("Salomatlik nazorati ishlayapti")
-            .setContentText("Harakat va joylashuv kuzatilmoqda")
+            .setContentText(if (Family.role(this) == "child") "Ota-ona bilan ulangan: qadam, ekran vaqti va joylashuv ulashilmoqda"
+                            else "Harakat va joylashuv kuzatilmoqda")
             .setContentIntent(openApp())
             .setOngoing(true)
             .build()
@@ -194,6 +195,8 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
         }
         if (hm % 5 == 0 && UsageHelper.hasAccess(this)) checkLimits(p, dk)
         if (hm % 30 == 0) Updater.check(this, autoInstall = true)   // o'zi 6 soatda bir marta tekshiradi
+        if (hm % 5 == 0 && Family.role(this) == "child" && Family.configured(this))
+            Thread { try { Family.push(this) } catch (e: Exception) { } }.start()
         val working = hour in 8..19
         if (working && idle >= sitMin && now - lastRemind >= 10 * 60_000L) {
             lastRemind = now

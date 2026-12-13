@@ -1,0 +1,25 @@
+rules_version = '2';
+// Oila rejimi uchun Firestore xavfsizlik qoidalari.
+// Firebase konsoli → Firestore Database → Rules bo'limiga shu matnni qo'ying.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    match /families/{fid} {
+      // Ota-ona oila yaratadi: o'zi yagona ota-ona sifatida
+      allow create: if request.auth != null
+                    && request.resource.data.parents == [request.auth.uid];
+      // Oilani faqat uning ota-onasi ko'radi va o'zgartiradi
+      allow read, update, delete: if request.auth != null
+                    && request.auth.uid in resource.data.parents;
+
+      match /children/{cid} {
+        // Bola faqat o'z yozuvini yozadi, faqat mavjud oilaga
+        allow create, update: if request.auth != null && request.auth.uid == cid
+                    && exists(/databases/$(db)/documents/families/$(fid));
+        allow delete: if request.auth != null && request.auth.uid == cid;
+        // Bolaning ma'lumotini faqat o'zi va o'sha oilaning ota-onasi o'qiydi
+        allow read: if request.auth != null && (request.auth.uid == cid
+                    || request.auth.uid in get(/databases/$(db)/documents/families/$(fid)).data.parents);
+      }
+    }
+  }
+}

@@ -45,7 +45,10 @@ object Ui {
         intArrayOf(PURPLE_D, PURPLE, Color.parseColor("#2B86DE")),
         intArrayOf(MAP_BLUE, Color.parseColor("#2B9EE0"), TEAL),
         intArrayOf(ORANGE, ORANGE2, AMBER),
+        intArrayOf(Color.parseColor("#D9467A"), Color.parseColor("#E96A8D"), Color.parseColor("#F29A76")),
     )
+    val PINK = Color.parseColor("#D9467A")
+    val TINT_PINK = Color.parseColor("#FCEAF0")
 
     fun Context.dp(v: Number) = (v.toFloat() * resources.displayMetrics.density).toInt()
 
