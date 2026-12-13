@@ -2,6 +2,6 @@
 <!-- Firebase loyihasi sozlamalari (Project settings → General → Web API Key va Project ID).
      Bu qiymatlar maxfiy emas: ma'lumotlar xavfsizligi firestore.rules qoidalari bilan ta'minlanadi. -->
 <resources>
-    <string name="firebase_api_key" translatable="false"></string>
-    <string name="firebase_project_id" translatable="false"></string>
+    <string name="firebase_api_key" translatable="false">AIzaSyCGZjoQswe7oBJO6FT-KA96kUDqSCmGiUc</string>
+    <string name="firebase_project_id" translatable="false">salomatlik-nazorati</string>
 </resources>
