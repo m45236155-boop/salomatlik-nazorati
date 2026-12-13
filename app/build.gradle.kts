@@ -1,7 +1,17 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+// Imzo kaliti: GitHub Actions'da muhit o'zgaruvchilaridan, kompyuterda keystore.properties faylidan olinadi.
+val ks = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun secret(name: String): String? = System.getenv(name) ?: ks.getProperty(name)
+
 android {
     namespace = "uz.sogliq.nazorat"
     compileSdk = 34
@@ -9,10 +19,26 @@ android {
         applicationId = "uz.sogliq.nazorat"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
-    buildTypes { release { isMinifyEnabled = false } }
+    signingConfigs {
+        create("release") {
+            val path = secret("KEYSTORE_FILE")
+            if (path != null) {
+                storeFile = file(path)
+                storePassword = secret("KEYSTORE_PASSWORD")
+                keyAlias = secret("KEY_ALIAS")
+                keyPassword = secret("KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            if (secret("KEYSTORE_FILE") != null) signingConfig = signingConfigs.getByName("release")
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

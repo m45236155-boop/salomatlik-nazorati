@@ -3,22 +3,28 @@ package uz.sogliq.nazorat
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
-import android.net.Uri
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Color
-import android.graphics.Typeface
-import android.os.Build
+import android.graphics.drawable.GradientDrawable
+import android.location.LocationManager
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
+import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.BoundingBox
@@ -26,8 +32,20 @@ import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
+import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
+import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
+import uz.sogliq.nazorat.Ui.card
+import uz.sogliq.nazorat.Ui.dp
+import uz.sogliq.nazorat.Ui.iconBadge
+import uz.sogliq.nazorat.Ui.lp
+import uz.sogliq.nazorat.Ui.pill
+import uz.sogliq.nazorat.Ui.primaryButton
+import uz.sogliq.nazorat.Ui.roundClip
+import uz.sogliq.nazorat.Ui.squareButton
+import uz.sogliq.nazorat.Ui.text
 import java.io.File
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -35,10 +53,12 @@ class MainActivity : Activity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var content: FrameLayout
-    private lateinit var dateLabel: TextView
+    private lateinit var navBar: LinearLayout
+    private var statusInset = 0
     private var tab = 0
     private var dayOffset = 0
     private var map: MapView? = null
+    private var myLoc: MyLocationNewOverlay? = null
     private val tf = SimpleDateFormat("HH:mm", Locale.getDefault())
     private val df = SimpleDateFormat("d-MMMM, EEEE", Locale("uz"))
 
@@ -53,42 +73,42 @@ class MainActivity : Activity() {
         cfg.osmdroidBasePath = File(cacheDir, "osm")
         cfg.osmdroidTileCache = File(cacheDir, "osm/tiles")
 
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.WHITE) }
+        // Shaffof status bar: rangli sarlavha ekran tepasigacha chiqadi
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.WHITE
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        val sid = resources.getIdentifier("status_bar_height", "dimen", "android")
+        statusInset = if (sid > 0) resources.getDimensionPixelSize(sid) else dp(24)
 
-        // sana navigatsiyasi
-        val nav = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(28), dp(8), dp(4)) }
-        val prev = Button(this).apply { text = "◀"; setOnClickListener { dayOffset--; render() } }
-        val next = Button(this).apply { text = "▶"; setOnClickListener { if (dayOffset < 0) { dayOffset++; render() } } }
-        dateLabel = TextView(this).apply { textSize = 17f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD }
-        nav.addView(prev); nav.addView(dateLabel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)); nav.addView(next)
-        root.addView(nav)
-
-        // tablar
-        val tabs = LinearLayout(this)
-        listOf("Bugun", "Telefon", "Xarita", "Hafta").forEachIndexed { i, n ->
-            tabs.addView(Button(this).apply { text = n; setOnClickListener { tab = i; render() } },
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        }
-        root.addView(tabs)
-
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Ui.BG) }
         content = FrameLayout(this)
         root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(View(this).apply { setBackgroundColor(Color.parseColor("#E7EEEC")) }, lp(h = 1))
+        navBar = LinearLayout(this).apply { setBackgroundColor(Color.WHITE); gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(6), 0, dp(6)) }
+        root.addView(navBar, lp(h = dp(66)))
         setContentView(root)
 
         askPermissions()
         render()
+        Updater.check(this, autoInstall = false) { render() }
     }
 
-    override fun onResume() { super.onResume(); map?.onResume(); handler.post(refresher); render() }
-    override fun onPause() { super.onPause(); map?.onPause(); handler.removeCallbacks(refresher) }
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); if (i.getBooleanExtra("update", false)) { tab = 0; render() } }
+    override fun onResume() { super.onResume(); map?.onResume(); myLoc?.enableMyLocation(); handler.post(refresher); render() }
+    override fun onPause() { super.onPause(); map?.onPause(); myLoc?.disableMyLocation(); handler.removeCallbacks(refresher) }
 
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun hasLocation() = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+        checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     private fun askPermissions() {
         val perms = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
             Manifest.permission.ACTIVITY_RECOGNITION)
-        if (Build.VERSION.SDK_INT >= 33) perms.add(Manifest.permission.POST_NOTIFICATIONS)
-        requestPermissions(perms.toTypedArray(), 1)
+        if (android.os.Build.VERSION.SDK_INT >= 33) perms.add(Manifest.permission.POST_NOTIFICATIONS)
+        val missing = perms.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 1)
     }
 
     override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) {
@@ -100,8 +120,7 @@ class MainActivity : Activity() {
 
     private fun render() {
         val start = dayStart()
-        dateLabel.text = if (dayOffset == 0) "Bugun" else df.format(Date(start))
-        if (tab != 2) { map?.onPause(); map = null }
+        if (tab != 2) { map?.onPause(); myLoc?.disableMyLocation(); myLoc = null; map = null }
         content.removeAllViews()
         when (tab) {
             0 -> content.addView(healthView(start))
@@ -109,168 +128,464 @@ class MainActivity : Activity() {
             2 -> content.addView(mapView(start))
             else -> content.addView(weekView())
         }
+        renderNav()
     }
 
-    private fun tv(t: String, size: Float = 16f, bold: Boolean = false, color: Int = Color.BLACK) =
-        TextView(this).apply {
-            text = t; textSize = size; setTextColor(color); setPadding(dp(16), dp(6), dp(16), dp(6))
-            if (bold) typeface = Typeface.DEFAULT_BOLD
-        }
+    // ---------------- umumiy qismlar ----------------
 
-    private fun scroll(col: LinearLayout) = ScrollView(this).apply { addView(col) }
-    private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    private fun renderNav() {
+        navBar.removeAllViews()
+        val items = listOf("Salomatlik" to R.drawable.ic_heart, "Telefon" to R.drawable.ic_phone,
+            "Xarita" to R.drawable.ic_map, "Hafta" to R.drawable.ic_chart)
+        items.forEachIndexed { i, (name, icon) ->
+            val on = i == tab
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                isClickable = true
+                setOnClickListener { if (tab != i) { tab = i; render() } }
+            }
+            val ic = ImageView(this).apply {
+                setImageResource(icon)
+                imageTintList = ColorStateList.valueOf(if (on) Ui.GREEN else Ui.NAV_OFF)
+                setPadding(dp(16), dp(3), dp(16), dp(3))
+                if (on) background = Ui.rounded(Ui.TINT_GREEN, dp(14).toFloat())
+            }
+            col.addView(ic, LinearLayout.LayoutParams(dp(58), dp(28)))
+            col.addView(text(name, 11f, if (on) Ui.GREEN else Ui.NAV_OFF, on).apply { gravity = Gravity.CENTER; setPadding(0, dp(3), 0, 0) })
+            navBar.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        }
+    }
+
+    /** Gradientli sarlavha: kichik yozuv, katta sarlavha, izoh, sana tugmalari. */
+    private fun header(colors: IntArray, kicker: String, title: String, sub: String, bottomPad: Int,
+                       dateNav: Boolean = true, hero: Boolean = false): FrameLayout {
+        val fl = FrameLayout(this).apply {
+            background = Ui.gradient(colors)
+            setPadding(dp(20), statusInset + dp(14), dp(20), dp(bottomPad))
+        }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        top.addView(text(kicker, 13.5f, Color.parseColor("#E6FFFFFF")), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (dateNav) {
+            top.addView(circleBtn(R.drawable.ic_left) { dayOffset--; render() })
+            top.addView(circleBtn(R.drawable.ic_right) { if (dayOffset < 0) { dayOffset++; render() } }.apply {
+                alpha = if (dayOffset < 0) 1f else 0.45f
+                (layoutParams as LinearLayout.LayoutParams).leftMargin = dp(8)
+            })
+        }
+        col.addView(top)
+        col.addView(text(title, 26f, Color.WHITE, true).apply { setPadding(0, dp(10), 0, 0) })
+        col.addView(text(sub, 13.5f, Color.parseColor("#D9FFFFFF")).apply { setPadding(0, dp(2), 0, 0) })
+        fl.addView(col)
+        if (hero) fl.addView(ImageView(this).apply { setImageResource(R.drawable.hero_walk) },
+            FrameLayout.LayoutParams(dp(96), dp(84), Gravity.END or Gravity.BOTTOM).apply { bottomMargin = dp(bottomPad - 72) })
+        return fl
+    }
+
+    private fun circleBtn(icon: Int, onClick: () -> Unit) = FrameLayout(this).apply {
+        background = Ui.rounded(Color.parseColor("#33FFFFFF"), dp(16).toFloat())
+        addView(ImageView(context).apply { setImageResource(icon); imageTintList = ColorStateList.valueOf(Color.WHITE) },
+            FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
+        layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
+        setOnClickListener { onClick() }
+    }
+
+    private fun dayTitle(start: Long) = if (dayOffset == 0) "Bugun" else if (dayOffset == -1) "Kecha" else df.format(Date(start))
+
+    private fun greeting(): String = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+        in 5..10 -> "Xayrli tong ☀️"
+        in 11..17 -> "Assalomu alaykum 👋"
+        in 18..22 -> "Xayrli kech 🌙"
+        else -> "Xayrli tun 🌙"
+    }
+
+    /** Sarlavha + ustiga chiqib turgan kartochkalar ro'yxati, hammasi aylantiriladi. */
+    private fun page(head: View, overlap: Int, body: LinearLayout): View {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(head)
+        body.setPadding(dp(14), 0, dp(14), dp(18))
+        col.addView(body, lp(t = -dp(overlap)))
+        return ScrollView(this).apply { isFillViewport = true; overScrollMode = View.OVER_SCROLL_NEVER; addView(col) }
+    }
+
+    private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipToPadding = false; clipChildren = false }
+
+    private fun hint(t: String) = text(t, 12.5f, Ui.MUTED).apply { setPadding(dp(6), dp(4), dp(6), dp(8)); setLineSpacing(0f, 1.15f) }
 
     // ---------------- 1. Salomatlik ----------------
     private fun healthView(start: Long): View {
         val p = Store.prefs(this)
         val key = Store.dayKey(start + 1000)
         val pts = Store.day(this, start)
-        val col = column()
         val on = p.getBoolean("on", false)
+        val steps = p.getInt("steps_$key", 0)
+        val goal = p.getInt("goal", 10_000)
+        val body = column()
 
-        col.addView(tv(if (on) "● Kuzatuv yoqilgan" else "○ Kuzatuv o'chiq", 18f, true, if (on) Color.rgb(0, 140, 60) else Color.GRAY))
-        col.addView(Button(this).apply {
-            text = if (on) "Kuzatuvni o'chirish" else "Kuzatuvni yoqish"
+        Updater.available?.let { rel -> body.addView(updateCard(rel), lp(b = dp(12))) }
+
+        // qadam halqasi
+        val ringCard = card().apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        ringCard.addView(RingView(this, steps / goal.toFloat(), "%,d".format(steps).replace(',', ' '), "/ ${"%,d".format(goal).replace(',', ' ')} qadam"),
+            LinearLayout.LayoutParams(dp(122), dp(122)))
+        val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
+        right.addView(LinearLayout(this).apply {
+            addView(pill(if (on) "● Kuzatuv yoqilgan" else "○ Kuzatuv o'chiq", if (on) Color.parseColor("#0B8A66") else Ui.MUTED, if (on) Ui.TINT_GREEN else Ui.LINE))
+        })
+        val pct = (steps * 100 / goal.coerceAtLeast(1)).coerceAtMost(999)
+        val left = (goal - steps).coerceAtLeast(0)
+        right.addView(text(if (left > 0) "Maqsadning $pct% bajarildi.\nYana ${"%,d".format(left).replace(',', ' ')} qadam!" else "Maqsad bajarildi! 🎉\nAjoyib natija.",
+            13.5f, Ui.MUTED).apply { setPadding(0, dp(10), 0, dp(8)); setLineSpacing(0f, 1.2f) })
+        right.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(text("Maqsad", 12f, Ui.MUTED), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(squareButton("−") { p.edit().putInt("goal", maxOf(2000, goal - 1000)).apply(); render() }.apply { layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)) })
+            addView(squareButton("+") { p.edit().putInt("goal", minOf(30000, goal + 1000)).apply(); render() }.apply { layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply { leftMargin = dp(6) } })
+        })
+        ringCard.addView(right, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        body.addView(ringCard, lp(b = dp(12)))
+
+        // ikki kichik kartochka
+        val grid = LinearLayout(this)
+        grid.addView(mini(R.drawable.ic_sit, Ui.ORANGE, Ui.TINT_ORANGE, short(p.getInt("sit_$key", 0) * 60_000L), "O'tirgan vaqt"),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
+        grid.addView(mini(R.drawable.ic_pin, Color.parseColor("#2B86DE"), Ui.TINT_BLUE, "${"%.1f".format(Store.km(pts))} km", "Yurilgan masofa"),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(6) })
+        body.addView(grid, lp(b = dp(12)))
+
+        // eslatma
+        val sit = p.getInt("sitMin", 45)
+        val rem = card().apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        rem.addView(iconBadge(R.drawable.ic_bell, Ui.PURPLE, Ui.TINT_PURPLE))
+        rem.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(6), 0)
+            addView(text("Turish eslatmasi", 14.5f, Ui.TEXT, true))
+            addView(text("har $sit daqiqada • 8:00–20:00", 12f, Ui.MUTED))
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        rem.addView(squareButton("−") { p.edit().putInt("sitMin", maxOf(15, sit - 5)).apply(); render() })
+        rem.addView(squareButton("+") { p.edit().putInt("sitMin", minOf(120, sit + 5)).apply(); render() })
+        body.addView(rem, lp(b = dp(14)))
+
+        body.addView(primaryButton(if (on) "Kuzatuvni o'chirish" else "Kuzatuvni yoqish",
+            if (on) intArrayOf(Color.parseColor("#4D6B66"), Color.parseColor("#6B8580")) else intArrayOf(Ui.GREEN, Ui.TEAL)) {
+            if (on) TrackerService.stop(this)
+            else if (!TrackerService.start(this)) { askPermissions(); return@primaryButton }
+            handler.postDelayed({ render() }, 500)
+        }, lp(b = dp(10)))
+        body.addView(hint("💡 Qadamni telefon sezadi. Ish paytida telefonni cho'ntakda yoki yoningizda olib yuring."))
+        body.addView(text("Versiya ${Updater.currentVersion(this)}", 11f, Ui.NAV_OFF).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0) })
+
+        return page(header(Ui.HEADERS[0], greeting(), dayTitle(start), df.format(Date(start)), 62, hero = true), 44, body)
+    }
+
+    private fun updateCard(rel: Updater.Release): View {
+        val c = card().apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        c.addView(iconBadge(R.drawable.ic_download, Ui.GREEN, Ui.TINT_GREEN))
+        c.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0)
+            addView(text("Yangi versiya: ${rel.version}", 14.5f, Ui.TEXT, true))
+            addView(text(Updater.status ?: "Yangilash bir necha soniya oladi", 12f, Ui.MUTED))
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        c.addView(pill(if (Updater.busy) "…" else "Yangilash", Color.WHITE, Ui.GREEN).apply {
+            setPadding(dp(14), dp(8), dp(14), dp(8))
             setOnClickListener {
-                if (on) TrackerService.stop(this@MainActivity)
-                else if (!TrackerService.start(this@MainActivity)) { askPermissions(); return@setOnClickListener }
-                handler.postDelayed({ render() }, 500)
+                if (!packageManager.canRequestPackageInstalls()) {
+                    Toast.makeText(this@MainActivity, "Ushbu ilovaga \"noma'lum ilovalarni o'rnatish\" ruxsatini bering", Toast.LENGTH_LONG).show()
+                    startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                } else Updater.download(this@MainActivity, rel) { render() }
+                render()
             }
         })
-        col.addView(tv("Qadamlar: ${p.getInt("steps_$key", 0)}", 20f, true))
-        col.addView(tv("Harakatsiz (o'tirgan) vaqt: ${UsageHelper.fmt(p.getInt("sit_$key", 0) * 60_000L)}", 18f))
-        col.addView(tv("Yurilgan masofa (GPS): ${"%.1f".format(Store.km(pts))} km", 18f))
+        return c
+    }
 
-        val sit = p.getInt("sitMin", 45)
-        col.addView(tv("Eslatma: har $sit daqiqada bir turish (soat 8–20 oralig'ida)", 16f))
-        val row = LinearLayout(this)
-        row.addView(Button(this).apply { text = "−5 daq"; setOnClickListener { p.edit().putInt("sitMin", maxOf(15, sit - 5)).apply(); render() } })
-        row.addView(Button(this).apply { text = "+5 daq"; setOnClickListener { p.edit().putInt("sitMin", minOf(120, sit + 5)).apply(); render() } })
-        col.addView(row)
-        col.addView(tv("Eslatma: qadamni telefon sezadi. Ish paytida telefonni cho'ntakda yoki yoningizda olib yuring, aks holda yurganingizni bilmaydi.", 13f, false, Color.GRAY))
-        return scroll(col)
+    private fun mini(icon: Int, tint: Int, bg: Int, value: String, label: String) = card(12).apply {
+        addView(iconBadge(icon, tint, bg))
+        addView(text(value, 20f, Ui.TEXT, true).apply { setPadding(0, dp(8), 0, 0) })
+        addView(text(label, 12f, Ui.MUTED))
+    }
+
+    private fun short(ms: Long): String {
+        val m = ms / 60_000
+        return if (m >= 60) "${m / 60} s ${m % 60} d" else "$m daq"
     }
 
     // ---------------- 2. Telefon ----------------
     private fun phoneView(start: Long): View {
-        val col = column()
+        val body = column()
         if (!UsageHelper.hasAccess(this)) {
-            col.addView(tv("Ilovalar bo'yicha vaqtni ko'rish uchun \"Foydalanish statistikasi\" ruxsati kerak.", 16f))
-            col.addView(Button(this).apply {
-                text = "Ruxsat berish"
-                setOnClickListener { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
-            })
-            return scroll(col)
+            val c = card()
+            c.addView(iconBadge(R.drawable.ic_screen, Ui.PURPLE, Ui.TINT_PURPLE, 44))
+            c.addView(text("Ilovalar statistikasi", 17f, Ui.TEXT, true).apply { setPadding(0, dp(10), 0, dp(4)) })
+            c.addView(text("Qaysi ilovada qancha vaqt o'tirganingizni ko'rish uchun \"Foydalanish statistikasi\" ruxsati kerak. Ro'yxatdan shu ilovani topib yoqing.", 13.5f, Ui.MUTED).apply { setLineSpacing(0f, 1.15f) })
+            c.addView(primaryButton("Ruxsat berish", intArrayOf(Ui.PURPLE_D, Ui.PURPLE)) {
+                startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            }, lp(t = dp(14)))
+            body.addView(c)
+            return page(header(Ui.HEADERS[1], "Raqamli farovonlik", "Telefon", "Ekran vaqti va ilova limitlari", 56), 36, body)
         }
         val pr = Store.prefs(this)
-        if (!Settings.canDrawOverlays(this)) {
-            col.addView(tv("Ilovani to'sish uchun 'Boshqa ilovalar ustida ko'rsatish' ruxsati kerak.", 15f, false, Color.rgb(200, 40, 40)))
-            col.addView(Button(this).apply {
-                text = "To'sish ruxsatini berish"
-                setOnClickListener { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
-            })
-        }
-        val strict = pr.getBoolean("strict", false)
-        col.addView(Button(this).apply {
-            text = if (strict) "Qat'iy rejim: YOQILGAN (ruxsat tugmasi yo'q)" else "Qat'iy rejim: o'chiq (15 daq ruxsat bor)"
-            setOnClickListener { pr.edit().putBoolean("strict", !strict).apply(); render() }
-        })
         val r = UsageHelper.query(this, start, start + 86_400_000L)
         val total = r.apps.sumOf { it.ms }
-        col.addView(tv("Jami ekran vaqti: ${UsageHelper.fmt(total)}", 20f, true))
-        col.addView(tv("Telefon qulfi ochilgan: ${r.unlocks} marta", 17f))
+
+        if (!Settings.canDrawOverlays(this)) {
+            val c = card().apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            c.addView(iconBadge(R.drawable.ic_shield, Ui.RED, Ui.TINT_ORANGE))
+            c.addView(text("Ilovani to'sish uchun \"Boshqa ilovalar ustida ko'rsatish\" ruxsatini bering", 13f, Ui.TEXT).apply { setPadding(dp(12), 0, dp(8), 0) },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            c.addView(pill("Berish", Color.WHITE, Ui.ORANGE).apply {
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                setOnClickListener { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
+            })
+            body.addView(c, lp(b = dp(12)))
+        }
+
+        val strict = pr.getBoolean("strict", false)
+        val sc = card().apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        sc.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(text("Qat'iy rejim", 14.5f, Ui.TEXT, true))
+            addView(text(if (strict) "15 daqiqalik ruxsat tugmasi yo'q" else "Limit tugaganda 15 daqiqa ruxsat bor", 12f, Ui.MUTED))
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        sc.addView(Switch(this).apply {
+            isChecked = strict
+            thumbTintList = ColorStateList.valueOf(Color.WHITE)
+            trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Ui.PURPLE, Color.parseColor("#C9D6D3")))
+            setOnCheckedChangeListener { _, v -> pr.edit().putBoolean("strict", v).apply(); render() }
+        })
+        body.addView(sc, lp(b = dp(12)))
+
+        val list = card(14)
         val max = (r.apps.firstOrNull()?.ms ?: 1L).toFloat()
-        for (a in r.apps.take(30)) {
-            val lim = Store.prefs(this).getInt("limit_${a.pkg}", 0)
+        val apps = r.apps.take(30)
+        for ((idx, a) in apps.withIndex()) {
+            val lim = pr.getInt("limit_${a.pkg}", 0)
             val over = lim > 0 && a.ms >= lim * 60_000L
-            val tag = when { lim > 0 -> "   [limit $lim daq]"; lim == -1 -> "   [ish soatida yopiq]"; else -> "   [limit qo'yish]" }
-            col.addView(tv("${a.label} — ${UsageHelper.fmt(a.ms)}" + tag, 16f, false,
-                if (over) Color.rgb(200, 40, 40) else Color.BLACK).apply {
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, dp(8))
                 setOnClickListener {
                     val steps = listOf(0, 15, 30, 60, 90, 120, -1)
                     val nx = steps[(steps.indexOf(lim).coerceAtLeast(0) + 1) % steps.size]
-                    val e = Store.prefs(this@MainActivity).edit()
+                    val e = pr.edit()
                     if (nx == 0) e.remove("limit_${a.pkg}") else e.putInt("limit_${a.pkg}", nx)
                     e.apply(); render()
                 }
+            }
+            val icon = ImageView(this).apply {
+                try { setImageDrawable(packageManager.getApplicationIcon(a.pkg)) } catch (e: Exception) { setImageResource(R.drawable.ic_screen) }
+                post { roundClip(dp(11).toFloat()) }
+            }
+            row.addView(icon, LinearLayout.LayoutParams(dp(38), dp(38)))
+            val mid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(10), 0) }
+            mid.addView(text(a.label, 14f, Ui.TEXT, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+            mid.addView(text(UsageHelper.fmt(a.ms), 11.5f, if (over) Ui.RED else Ui.MUTED))
+            val track = FrameLayout(this).apply { background = Ui.rounded(Ui.LINE, dp(4).toFloat()) }
+            val frac = (a.ms / max).coerceIn(0.03f, 1f)
+            track.addView(View(this).apply { background = Ui.rounded(if (over) Ui.ORANGE else Ui.PURPLE, dp(4).toFloat()) },
+                FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT).also { lpv ->
+                    track.post { lpv.width = (track.width * frac).toInt(); track.requestLayout() }
+                })
+            mid.addView(track, lp(h = dp(6), t = dp(5)))
+            row.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(when {
+                lim == -1 -> pill("ish soatida yopiq", Ui.PURPLE_D, Ui.TINT_PURPLE)
+                over -> pill("limit $lim d", Ui.RED, Ui.TINT_ORANGE)
+                lim > 0 -> pill("limit $lim d", Color.parseColor("#0B8A66"), Ui.TINT_GREEN)
+                else -> pill("+ limit", Ui.MUTED, Ui.LINE)
             })
-            col.addView(View(this).apply { setBackgroundColor(Color.rgb(30, 110, 220)) },
-                LinearLayout.LayoutParams(((resources.displayMetrics.widthPixels - dp(32)) * (a.ms / max)).toInt().coerceAtLeast(dp(4)), dp(6)).apply { leftMargin = dp(16) })
+            list.addView(row)
+            if (idx < apps.size - 1) list.addView(View(this).apply { setBackgroundColor(Ui.LINE) }, lp(h = 1))
         }
-        if (r.apps.isEmpty()) col.addView(tv("Bu kun uchun ma'lumot yo'q.", 16f))
-        col.addView(tv("Ilova nomini bossangiz qoida o'zgaradi: limit 15/30/60/90/120 daqiqa yoki 'ish soatida yopiq' (du-ju 8-19). Limit tugasa ilova ochilganda to'siq ekrani chiqadi. Kuzatuv yoqilgan bo'lishi shart.", 13f, false, Color.GRAY))
-        return scroll(col)
+        if (apps.isEmpty()) list.addView(text("Bu kun uchun ma'lumot yo'q.", 14f, Ui.MUTED).apply { setPadding(dp(4), dp(8), dp(4), dp(8)) })
+        body.addView(list, lp(b = dp(10)))
+        body.addView(hint("Ilovani bossangiz qoida o'zgaradi: limit 15/30/60/90/120 daqiqa yoki \"ish soatida yopiq\" (du–ju 8–19). Limit tugasa, to'siq ekrani chiqadi. Kuzatuv yoqilgan bo'lishi shart."))
+
+        return page(header(Ui.HEADERS[1], "Raqamli farovonlik", short(total).replace("daq", "d"),
+            "Jami ekran vaqti • qulf ${r.unlocks} marta ochildi", 56), 36, body)
     }
 
     // ---------------- 3. Xarita ----------------
     private fun mapView(start: Long): View {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val pts = Store.day(this, start)
         val stops = Store.stops(pts)
-        box.addView(tv("Yurilgan masofa: ${"%.1f".format(Store.km(pts))} km  •  to'xtagan joylar: ${stops.size}", 16f, true))
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(header(Ui.HEADERS[2], "Kunlik yo'l • ${dayTitle(start)}", "${"%.1f".format(Store.km(pts))} km",
+            if (stops.isEmpty()) "To'xtash joylari yo'q" else "${stops.size} ta to'xtash joyi", 22))
 
         val m = MapView(this)
         m.setTileSource(TileSourceFactory.MAPNIK)
         m.setMultiTouchControls(true)
-        m.controller.setZoom(14.0)
+        m.zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
+        m.controller.setZoom(15.0)
+
+        // Joriy joylashuv (ko'k nuqta)
+        val loc = MyLocationNewOverlay(GpsMyLocationProvider(this).apply {
+            addLocationSource(LocationManager.NETWORK_PROVIDER)
+        }, m)
+        val dot = blueDot()
+        loc.setPersonIcon(dot); loc.setDirectionIcon(dot)
+        loc.setPersonAnchor(0.5f, 0.5f); loc.setDirectionAnchor(0.5f, 0.5f)
+        if (hasLocation()) loc.enableMyLocation()
+        m.overlays.add(loc)
+        myLoc = loc
+
         if (pts.isNotEmpty()) {
             val geo = pts.map { GeoPoint(it.lat, it.lon) }
             val line = Polyline(m)
             line.setPoints(geo)
-            line.outlinePaint.color = Color.rgb(30, 110, 220)
-            line.outlinePaint.strokeWidth = 8f
+            line.outlinePaint.color = Ui.MAP_BLUE
+            line.outlinePaint.strokeWidth = dp(5).toFloat()
+            line.outlinePaint.strokeCap = android.graphics.Paint.Cap.ROUND
             m.overlays.add(line)
             for ((i, s) in stops.withIndex()) {
                 val mk = Marker(m)
                 mk.position = GeoPoint(s.lat, s.lon)
+                mk.icon = numberDot("${i + 1}", Ui.ORANGE)
                 mk.title = "${i + 1}-joy: ${tf.format(Date(s.from))}–${tf.format(Date(s.to))}"
                 mk.subDescription = UsageHelper.fmt(s.to - s.from)
-                mk.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                mk.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                 m.overlays.add(mk)
             }
-            val end = Marker(m); end.position = geo.last(); end.title = "Oxirgi nuqta ${tf.format(Date(pts.last().t))}"
-            m.overlays.add(end)
             m.controller.setCenter(geo.last())
             if (geo.size > 1) {
                 val bb = BoundingBox.fromGeoPoints(geo)
-                m.post { try { m.zoomToBoundingBox(bb, false, 80) } catch (e: Exception) { } }
+                m.post { try { m.zoomToBoundingBox(bb, false, dp(48)) } catch (e: Exception) { } }
             }
         } else {
-            m.controller.setCenter(GeoPoint(39.7747, 64.4286)) // Buxoro
-            box.addView(tv("Bu kun uchun yo'l ma'lumoti yo'q. Kuzatuvni yoqing.", 14f, false, Color.GRAY))
+            // Yo'l yo'q: oxirgi ma'lum joyga, keyin GPS topgach o'sha yerga o'tamiz
+            lastKnown()?.let { m.controller.setCenter(it) } ?: m.controller.setCenter(GeoPoint(41.3111, 69.2797))
+            loc.runOnFirstFix { runOnUiThread { loc.myLocation?.let { m.controller.animateTo(it) } } }
         }
         map = m
-        box.addView(m, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        val mapBox = FrameLayout(this).apply { elevation = dp(3).toFloat() }
+        mapBox.addView(m)
+        mapBox.post { mapBox.roundClip(dp(22).toFloat()) }
+        // "Mening joyim" tugmasi
+        mapBox.addView(FrameLayout(this).apply {
+            background = Ui.rounded(Color.WHITE, dp(24).toFloat())
+            elevation = dp(6).toFloat()
+            addView(ImageView(context).apply { setImageResource(R.drawable.ic_my_location); imageTintList = ColorStateList.valueOf(Ui.MAP_BLUE) },
+                FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+            setOnClickListener { goToMyLocation() }
+        }, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END or Gravity.BOTTOM).apply { setMargins(0, 0, dp(12), dp(12)) })
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(12)) }
+        wrap.addView(mapBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        if (stops.isNotEmpty()) {
+            val c = card(12)
+            for ((i, s) in stops.take(3).withIndex()) {
+                c.addView(LinearLayout(this).apply {
+                    gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(3), 0, dp(3))
+                    addView(text("${i + 1}", 12f, Color.WHITE, true).apply { gravity = Gravity.CENTER; background = Ui.rounded(Ui.ORANGE, dp(8).toFloat()) },
+                        LinearLayout.LayoutParams(dp(24), dp(24)))
+                    addView(text("${tf.format(Date(s.from))}–${tf.format(Date(s.to))}", 13.5f, Ui.TEXT, true).apply { setPadding(dp(10), 0, 0, 0) },
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(text(UsageHelper.fmt(s.to - s.from), 12.5f, Ui.MUTED))
+                })
+            }
+            wrap.addView(c, lp(t = dp(12)))
+        } else if (pts.isEmpty()) {
+            wrap.addView(hint(if (Store.prefs(this).getBoolean("on", false)) "Bugungi yo'l hali yozilmagan. Ko'k nuqta — hozirgi joyingiz."
+                              else "Yo'lni yozish uchun \"Salomatlik\" tabida kuzatuvni yoqing. Ko'k nuqta — hozirgi joyingiz."), lp(t = dp(6)))
+        }
+        box.addView(wrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         return box
+    }
+
+    private fun lastKnown(): GeoPoint? {
+        if (!hasLocation()) return null
+        val lm = getSystemService(LOCATION_SERVICE) as LocationManager
+        return try {
+            listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
+                .mapNotNull { lm.getLastKnownLocation(it) }.maxByOrNull { it.time }?.let { GeoPoint(it.latitude, it.longitude) }
+        } catch (e: SecurityException) { null }
+    }
+
+    private fun goToMyLocation() {
+        if (!hasLocation()) { askPermissions(); return }
+        val lm = getSystemService(LOCATION_SERVICE) as LocationManager
+        if (!lm.isLocationEnabled) {
+            Toast.makeText(this, "Telefonda joylashuv (GPS) o'chiq. Uni yoqing.", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+            return
+        }
+        val m = map ?: return
+        val loc = myLoc ?: return
+        loc.enableMyLocation()
+        val here = loc.myLocation ?: lastKnown()
+        if (here != null) { m.controller.animateTo(here, 17.0, 600L) }
+        else {
+            Toast.makeText(this, "Joylashuv aniqlanmoqda…", Toast.LENGTH_SHORT).show()
+            loc.runOnFirstFix { runOnUiThread { loc.myLocation?.let { m.controller.animateTo(it, 17.0, 600L) } } }
+        }
+    }
+
+    /** Hozirgi joy uchun oq hoshiyali ko'k nuqta. */
+    private fun blueDot(): android.graphics.Bitmap {
+        val s = dp(24)
+        val bmp = android.graphics.Bitmap.createBitmap(s, s, android.graphics.Bitmap.Config.ARGB_8888)
+        val cv = android.graphics.Canvas(bmp)
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        p.color = Color.parseColor("#331F7FD6"); cv.drawCircle(s / 2f, s / 2f, s / 2f, p)
+        p.color = Color.WHITE; cv.drawCircle(s / 2f, s / 2f, s / 2f - dp(4), p)
+        p.color = Ui.MAP_BLUE; cv.drawCircle(s / 2f, s / 2f, s / 2f - dp(6.5), p)
+        return bmp
+    }
+
+    private fun numberDot(n: String, color: Int): android.graphics.drawable.Drawable {
+        val s = dp(26)
+        val bmp = android.graphics.Bitmap.createBitmap(s, s, android.graphics.Bitmap.Config.ARGB_8888)
+        val cv = android.graphics.Canvas(bmp)
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        p.color = Color.WHITE; cv.drawCircle(s / 2f, s / 2f, s / 2f, p)
+        p.color = color; cv.drawCircle(s / 2f, s / 2f, s / 2f - dp(2.5), p)
+        p.color = Color.WHITE; p.textSize = dp(12).toFloat(); p.textAlign = android.graphics.Paint.Align.CENTER; p.isFakeBoldText = true
+        cv.drawText(n, s / 2f, s / 2f + dp(4), p)
+        return android.graphics.drawable.BitmapDrawable(resources, bmp)
     }
 
     // ---------------- 4. Hafta ----------------
     private fun weekView(): View {
-        val col = column()
+        val body = column()
         val p = Store.prefs(this)
         val dfShort = SimpleDateFormat("EEE", Locale("uz"))
         val today = Store.dayStart(System.currentTimeMillis())
         val days = (6 downTo 0).map { today - it * 86_400_000L }
-        val labels = days.map { dfShort.format(Date(it)) }
+        val labels = days.map { dfShort.format(Date(it)).take(2).replaceFirstChar { c -> c.uppercase() } }
         val keys = days.map { Store.dayKey(it + 1000) }
 
+        fun chart(icon: Int, tint: Int, bg: Int, title: String, sub: String, v: BarView) = card().apply {
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(iconBadge(icon, tint, bg, 32))
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0)
+                    addView(text(title, 14.5f, Ui.TEXT, true)); addView(text(sub, 11.5f, Ui.MUTED))
+                })
+            })
+            addView(v, lp(t = dp(8)))
+        }
+
         val steps = keys.map { p.getInt("steps_$it", 0).toFloat() }
-        col.addView(tv("Qadamlar (7 kun)  •  o'rtacha ${steps.average().toInt()}", 17f, true))
-        col.addView(BarView(this, steps, labels, steps.map { it.toInt().toString() }, Color.rgb(29, 158, 117)))
+        body.addView(chart(R.drawable.ic_steps, Ui.GREEN, Ui.TINT_GREEN, "Qadamlar", "o'rtacha ${steps.average().toInt()} kuniga",
+            BarView(this, steps, labels, steps.map { if (it >= 1000) "%.1fk".format(it / 1000) else it.toInt().toString() }, Ui.TEAL, Ui.GREEN)), lp(b = dp(12)))
 
         val sit = keys.map { p.getInt("sit_$it", 0).toFloat() }
-        col.addView(tv("Harakatsiz vaqt (soat)", 17f, true))
-        col.addView(BarView(this, sit, labels, sit.map { "%.1f".format(it / 60) }, Color.rgb(216, 90, 48)))
+        body.addView(chart(R.drawable.ic_sit, Ui.ORANGE, Ui.TINT_ORANGE, "O'tirgan vaqt", "soatlarda",
+            BarView(this, sit, labels, sit.map { "%.1f".format(it / 60) }, Ui.ORANGE2, Ui.ORANGE)), lp(b = dp(12)))
 
         val km = days.map { Store.km(Store.day(this, it)).toFloat() }
-        col.addView(tv("Yurgan masofa (km)  •  jami ${"%.1f".format(km.sum())}", 17f, true))
-        col.addView(BarView(this, km, labels, km.map { "%.1f".format(it) }, Color.rgb(55, 138, 221)))
+        body.addView(chart(R.drawable.ic_pin, Color.parseColor("#2B86DE"), Ui.TINT_BLUE, "Yurgan masofa", "jami ${"%.1f".format(km.sum())} km",
+            BarView(this, km, labels, km.map { "%.1f".format(it) }, Color.parseColor("#55A7EC"), Ui.MAP_BLUE)), lp(b = dp(12)))
 
         if (UsageHelper.hasAccess(this)) {
             val scr = days.map { UsageHelper.query(this, it, it + 86_400_000L).apps.sumOf { a -> a.ms } / 3_600_000f }
-            col.addView(tv("Ekran vaqti (soat)  •  o'rtacha ${"%.1f".format(scr.average())}", 17f, true))
-            col.addView(BarView(this, scr, labels, scr.map { "%.1f".format(it) }, Color.rgb(127, 119, 221)))
-        } else col.addView(tv("Ekran vaqti grafigi uchun \"Telefon\" tabida ruxsat bering.", 14f, false, Color.GRAY))
-        return scroll(col)
+            body.addView(chart(R.drawable.ic_screen, Ui.PURPLE, Ui.TINT_PURPLE, "Ekran vaqti", "o'rtacha ${"%.1f".format(scr.average())} soat",
+                BarView(this, scr, labels, scr.map { "%.1f".format(it) }, Ui.PURPLE, Ui.PURPLE_D)), lp(b = dp(12)))
+        } else body.addView(hint("Ekran vaqti grafigi uchun \"Telefon\" tabida ruxsat bering."))
+
+        val avg = steps.average().toInt()
+        return page(header(Ui.HEADERS[3], "Oxirgi 7 kun", "Haftalik hisobot", "o'rtacha ${"%,d".format(avg).replace(',', ' ')} qadam kuniga", 22, dateNav = false), -12, body)
     }
 }

@@ -104,7 +104,7 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val n = Notification.Builder(this, CH_BG)
-            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setSmallIcon(R.drawable.ic_stat).setColor(Ui.GREEN)
             .setContentTitle("Salomatlik nazorati ishlayapti")
             .setContentText("Harakat va joylashuv kuzatilmoqda")
             .setContentIntent(openApp())
@@ -193,11 +193,12 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
             eveningReport(p, dk)
         }
         if (hm % 5 == 0 && UsageHelper.hasAccess(this)) checkLimits(p, dk)
+        if (hm % 30 == 0) Updater.check(this, autoInstall = true)   // o'zi 6 soatda bir marta tekshiradi
         val working = hour in 8..19
         if (working && idle >= sitMin && now - lastRemind >= 10 * 60_000L) {
             lastRemind = now
             val n = Notification.Builder(this, CH_ALERT)
-                .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                .setSmallIcon(R.drawable.ic_stat).setColor(Ui.ORANGE)
                 .setContentTitle("Turing va yuring!")
                 .setContentText("$idle daqiqadan beri o'tiribsiz. 3-5 daqiqa yuring, cho'zilib oling.")
                 .setContentIntent(openApp())
@@ -209,7 +210,7 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
 
     private fun notifyUser(id: Int, title: String, text: String) {
         val n = Notification.Builder(this, CH_ALERT)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_stat).setColor(Ui.GREEN)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))

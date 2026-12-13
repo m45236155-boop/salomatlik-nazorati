@@ -23,5 +23,14 @@ Ma'lumotlar faqat telefoningizda saqlanadi, hech qayerga yuborilmaydi.
 APK: app/build/outputs/apk/debug/app-debug.apk
 Telefonga o'rnatish: APK ni telefonga yuboring va oching ("noma'lum manba" ruxsatini bering).
 
+## Yangi versiya chiqarish (avtomatik yangilanish)
+1. `app/build.gradle.kts` da `versionCode` ni 1 ga oshiring va `versionName` ni yangilang (masalan 1.2).
+2. `CHANGELOG.md` ga nima o'zgarganini yozing.
+3. Teg yuboring: `git tag v1.2 && git push origin v1.2`.
+GitHub Actions imzolangan APK ni yig'ib, Release'ga qo'yadi. Telefondagi ilova 6 soat ichida yangi versiyani topib, o'zi yuklab o'rnatadi (birinchi marta Android tasdiq so'rashi mumkin).
+Repo ochiq (public) bo'lishi kerak, aks holda ilova relizni ko'ra olmaydi.
+
+Imzo kaliti GitHub Secrets'da saqlanadi (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD). Kalitni yo'qotmang: usiz yangilanishlar eski ilova ustiga o'rnatilmaydi.
+
 ## Ilovani to'sish
 "Telefon" tabida: "To'sish ruxsatini berish" (Boshqa ilovalar ustida ko'rsatish) ni yoqing. Ilova nomini bosib limit yoki "ish soatida yopiq" tanlang. Limit tugagach/yopiq vaqtda ilova ochilsa, to'siq ekrani chiqadi. "Qat'iy rejim" 15 daqiqalik ruxsat tugmasini o'chiradi. Kuzatuv yoqilgan bo'lishi kerak.
