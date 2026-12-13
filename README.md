@@ -26,8 +26,8 @@ Telefonga o'rnatish: APK ni telefonga yuboring va oching ("noma'lum manba" ruxsa
 ## Yangi versiya chiqarish (avtomatik yangilanish)
 1. `app/build.gradle.kts` da `versionCode` ni 1 ga oshiring va `versionName` ni yangilang (masalan 1.2).
 2. `CHANGELOG.md` ga nima o'zgarganini yozing.
-3. Teg yuboring: `git tag v1.2 && git push origin v1.2`.
-GitHub Actions imzolangan APK ni yig'ib, Release'ga qo'yadi. Telefondagi ilova 6 soat ichida yangi versiyani topib, o'zi yuklab o'rnatadi (birinchi marta Android tasdiq so'rashi mumkin).
+3. O'zgarishlarni `main` tarmog'iga yuboring.
+GitHub Actions yangi versiya raqamini ko'rib, imzolangan APK ni yig'adi va `v1.2` relizini yaratadi. Telefondagi ilova 6 soat ichida yangi versiyani topib, o'zi yuklab o'rnatadi (birinchi marta Android tasdiq so'rashi mumkin).
 Repo ochiq (public) bo'lishi kerak, aks holda ilova relizni ko'ra olmaydi.
 
 Imzo kaliti GitHub Secrets'da saqlanadi (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD). Kalitni yo'qotmang: usiz yangilanishlar eski ilova ustiga o'rnatilmaydi.
