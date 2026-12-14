@@ -1,3 +1,8 @@
+## v1.2.3
+
+- "Yangilash" bildirishnomasini sinash uchun versiya.
+- Bildirishnoma kelganda "Yangilash" tugmasini bosing, ilova o'zi yangilanadi.
+
 ## v1.2.2
 
 - Yangi versiya chiqqanda telefonga "Yangi versiya" bildirishnomasi keladi, "Yangilash" tugmasi bilan.
