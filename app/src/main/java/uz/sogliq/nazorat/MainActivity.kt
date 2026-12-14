@@ -255,7 +255,7 @@ class MainActivity : Activity() {
         val grid = LinearLayout(this)
         grid.addView(mini(R.drawable.ic_sit, Ui.ORANGE, Ui.TINT_ORANGE, short(p.getInt("sit_$key", 0) * 60_000L), "O'tirgan vaqt"),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
-        grid.addView(mini(R.drawable.ic_pin, Color.parseColor("#2B86DE"), Ui.TINT_BLUE, "${"%.1f".format(Store.km(pts))} km", "Yurilgan masofa"),
+        grid.addView(mini(R.drawable.ic_pin, Color.parseColor("#2B86DE"), Ui.TINT_BLUE, "${"%.1f".format(Store.walkedKm(this, start))} km", "Yurilgan masofa"),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(6) })
         body.addView(grid, lp(b = dp(12)))
 
@@ -415,7 +415,7 @@ class MainActivity : Activity() {
         val pts = Store.day(this, start)
         val stops = Store.stops(pts)
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        box.addView(header(Ui.HEADERS[2], "Kunlik yo'l • ${dayTitle(start)}", "${"%.1f".format(Store.km(pts))} km",
+        box.addView(header(Ui.HEADERS[2], "Kunlik yo'l • ${dayTitle(start)}", "${"%.1f".format(Store.walkedKm(this, start))} km",
             if (stops.isEmpty()) "To'xtash joylari yo'q" else "${stops.size} ta to'xtash joyi", 22))
 
         val m = MapView(this)
@@ -581,7 +581,7 @@ class MainActivity : Activity() {
         body.addView(chart(R.drawable.ic_sit, Ui.ORANGE, Ui.TINT_ORANGE, "O'tirgan vaqt", "soatlarda",
             BarView(this, sit, labels, sit.map { "%.1f".format(it / 60) }, Ui.ORANGE2, Ui.ORANGE)), lp(b = dp(12)))
 
-        val km = days.map { Store.km(Store.day(this, it)).toFloat() }
+        val km = days.map { Store.walkedKm(this, it).toFloat() }
         body.addView(chart(R.drawable.ic_pin, Color.parseColor("#2B86DE"), Ui.TINT_BLUE, "Yurgan masofa", "jami ${"%.1f".format(km.sum())} km",
             BarView(this, km, labels, km.map { "%.1f".format(it) }, Color.parseColor("#55A7EC"), Ui.MAP_BLUE)), lp(b = dp(12)))
 

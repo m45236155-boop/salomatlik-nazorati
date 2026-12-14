@@ -121,9 +121,9 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
         }
 
         Store.prefs(this).edit().putBoolean("on", true).apply()
-        sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)?.let {
-            sm.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
-        }
+        val stepSensor = sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
+        Store.prefs(this).edit().putBoolean("has_step_sensor", stepSensor != null).apply()
+        stepSensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) }
         try {
             lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 20_000L, 0f, this)
             lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 60_000L, 0f, this)
@@ -161,13 +161,24 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
     override fun onAccuracyChanged(s: Sensor?, a: Int) {}
 
     // ---------- joylashuv ----------
+    private var lastGpsFix = 0L
+
     override fun onLocationChanged(l: Location) {
-        if (l.hasAccuracy() && l.accuracy > 60) return
+        val acc = if (l.hasAccuracy()) l.accuracy else 999f
+        if (acc > 35f) return                                           // noaniq nuqta
         val now = System.currentTimeMillis()
-        val pt = Store.Pt(now, l.latitude, l.longitude)
+        if (l.provider == LocationManager.GPS_PROVIDER) lastGpsFix = now
+        else if (now - lastGpsFix < 120_000L) return                    // GPS bor bo'lsa, tarmoqqa ishonmaymiz
+        val pt = Store.Pt(now, l.latitude, l.longitude, acc)
         val lp = lastPoint
-        // harakatlansa yoki 5 daqiqada bir marta (bir joyda turganini bilish uchun) yozamiz
-        if (lp == null || Store.meters(lp, pt) >= 15 || now - lp.t >= 5 * 60_000L) {
+        if (lp != null) {
+            val d = Store.meters(lp, pt)
+            val dt = ((now - lp.t) / 1000.0).coerceAtLeast(1.0)
+            if (d / dt > 40.0) return                                   // imkonsiz sakrash
+            // aniqlik doirasidagi siljish — harakat emas
+            if (d < maxOf(15f, lp.acc + acc) && now - lp.t < 5 * 60_000L) return
+        }
+        run {
             Store.add(this, pt)
             lastPoint = pt
         }
@@ -225,7 +236,7 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
 
     private fun eveningReport(p: android.content.SharedPreferences, dk: String) {
         val start = Store.dayStart(System.currentTimeMillis())
-        val km = Store.km(Store.day(this, start))
+        val km = Store.walkedKm(this, start)
         var screen = ""
         if (UsageHelper.hasAccess(this)) {
             val r = UsageHelper.query(this, start, System.currentTimeMillis())

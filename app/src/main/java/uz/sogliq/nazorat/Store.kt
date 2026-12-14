@@ -6,7 +6,8 @@ import java.io.File
 import java.util.Calendar
 
 object Store {
-    data class Pt(val t: Long, val lat: Double, val lon: Double)
+    /** acc: GPS aniqligi metrda (eski yozuvlarda yo'q, 30 deb olinadi). */
+    data class Pt(val t: Long, val lat: Double, val lon: Double, val acc: Float = 30f)
     data class Stop(val lat: Double, val lon: Double, val from: Long, val to: Long)
 
     private fun file(c: Context) = File(c.filesDir, "track.csv")
@@ -14,21 +15,66 @@ object Store {
 
     @Synchronized
     fun add(c: Context, p: Pt) {
-        file(c).appendText("${p.t},${p.lat},${p.lon}\n")
+        file(c).appendText("${p.t},${p.lat},${p.lon},${p.acc.toInt()}\n")
     }
 
     @Synchronized
     fun last(c: Context): Pt? = day(c, dayStart(System.currentTimeMillis())).lastOrNull()
 
+    /** Kunlik nuqtalar, GPS sakrashlaridan tozalangan. */
     @Synchronized
-    fun day(c: Context, start: Long): List<Pt> {
+    fun day(c: Context, start: Long): List<Pt> = clean(rawDay(c, start))
+
+    @Synchronized
+    fun rawDay(c: Context, start: Long): List<Pt> {
         val f = file(c)
         if (!f.exists()) return emptyList()
         val end = start + 86_400_000L
         return f.readLines().mapNotNull { l ->
             val s = l.split(',')
-            try { Pt(s[0].toLong(), s[1].toDouble(), s[2].toDouble()) } catch (e: Exception) { null }
+            try { Pt(s[0].toLong(), s[1].toDouble(), s[2].toDouble(), s.getOrNull(3)?.toFloatOrNull() ?: 30f) } catch (e: Exception) { null }
         }.filter { it.t in start until end }
+    }
+
+    /**
+     * GPS shovqinini olib tashlaydi:
+     *  - aniqligi 35 m dan yomon nuqtalar;
+     *  - imkonsiz tezlikdagi sakrashlar (> 40 m/s);
+     *  - "nina" nuqtalar: oldingi va keyingi nuqta yaqin, o'rtadagisi uzoqqa sakragan.
+     */
+    fun clean(input: List<Pt>): List<Pt> {
+        var pts = input.filter { it.acc <= 35f }
+        repeat(3) {
+            if (pts.size < 3) return pts
+            val out = ArrayList<Pt>(pts.size)
+            out.add(pts[0])
+            for (i in 1 until pts.size) {
+                val a = out.last(); val b = pts[i]
+                val dt = ((b.t - a.t) / 1000.0).coerceAtLeast(1.0)
+                val dab = meters(a, b)
+                if (dab / dt > 40.0) continue                            // imkonsiz tezlik
+                if (i < pts.size - 1) {
+                    val n = pts[i + 1]
+                    val dbn = meters(b, n); val dan = meters(a, n)
+                    if (dab > 60 && dbn > 60 && dan < 0.5 * minOf(dab, dbn)) continue   // borib-qaytgan sakrash
+                }
+                out.add(b)
+            }
+            if (out.size == pts.size) return out
+            pts = out
+        }
+        return pts
+    }
+
+    /**
+     * Piyoda yurilgan masofa, km. GPS bo'yicha hisoblanadi, lekin qadamlar sonidan
+     * oshib ketmasligi uchun cheklanadi (1 qadam ≈ 0.9 m dan ko'p emas).
+     */
+    fun walkedKm(c: Context, start: Long): Double {
+        val gps = km(day(c, start))
+        val steps = prefs(c).getInt("steps_" + dayKey(start + 1000), 0)
+        if (!prefs(c).getBoolean("has_step_sensor", false)) return gps
+        return minOf(gps, steps * 0.0009)
     }
 
     fun dayStart(ts: Long): Long {
@@ -51,7 +97,9 @@ object Store {
         for (i in 1 until pts.size) {
             val d = meters(pts[i - 1], pts[i])
             val dt = (pts[i].t - pts[i - 1].t) / 1000.0
-            if (d >= 15 && dt > 0 && d / dt < 60) m += d   // GPS sakrashlarini tashlab yuboradi
+            val noise = maxOf(15f, pts[i - 1].acc + pts[i].acc).toDouble()
+            // faqat aniqlik doirasidan tashqariga chiqqan va piyoda/yugurish tezligidagi (≤ 4 m/s) harakat
+            if (d >= noise && dt > 0 && d / dt <= 4.0) m += d
         }
         return m / 1000.0
     }

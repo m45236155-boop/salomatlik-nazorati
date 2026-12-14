@@ -185,7 +185,7 @@ object Family {
             .put("updated", ts(now))
             .put("steps", int(p.getInt("steps_$key", 0).toLong()))
             .put("sitMin", int(p.getInt("sit_$key", 0).toLong()))
-            .put("km", dbl(Store.km(pts)))
+            .put("km", dbl(Store.walkedKm(c, start)))
             .put("tracking", bool(p.getBoolean("on", false)))
         if (UsageHelper.hasAccess(c)) {
             val r = UsageHelper.query(c, start, now)
