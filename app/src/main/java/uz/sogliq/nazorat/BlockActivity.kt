@@ -39,6 +39,7 @@ class BlockActivity : Activity() {
         val mode = intent.getStringExtra("mode") ?: "app"
         val child = Guard.child(this)
         val (title, sub) = when {
+            mode == "test" -> "Sinov: to'siq ekrani ishlayapti ✅" to "Limit tugaganda shu ekran chiqadi. \"Bosh ekranga\" ni bosing."
             mode == "protect" -> "Himoyalangan sozlama" to "Ilovani o'chirish yoki himoyani bekor qilish uchun ota-ona PIN kodi kerak."
             mode == "all" -> "Telefon ota-ona tomonidan bloklangan" to "Hozir faqat qo'ng'iroq qilish mumkin. Ota-onangiz blokni ochganda telefon yana ishlaydi."
             rule == -2 -> "$label ota-ona tomonidan bloklangan" to "Bu ilovani ochish uchun ota-onangizdan so'rang."

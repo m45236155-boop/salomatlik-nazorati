@@ -1,3 +1,9 @@
+## v1.7.1
+
+- Ilova cheklovi uchun "Maxsus imkoniyatlar" xizmati: ochilgan ilova darhol aniqlanadi va limit tugasa yopiladi (eng ishonchli usul).
+- "Telefon" sahifasida "Cheklov holati": kuzatuv, statistika, ustidan ko'rsatish, maxsus imkoniyatlar, batareya — har biri uchun "Yoqish" tugmasi.
+- "To'siq ekranini sinab ko'rish" tugmasi.
+
 ## v1.7 — Ota-ona nazorati
 
 - Limitlar endi ishonchli ishlaydi: ochiq ilova to'g'ri aniqlanadi (hodisalar kechikib kelsa ham), "15 daqiqa ruxsat" kuniga faqat 1 marta.

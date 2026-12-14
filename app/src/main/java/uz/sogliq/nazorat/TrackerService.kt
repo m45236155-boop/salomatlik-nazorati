@@ -79,39 +79,8 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
         if (pkg == packageName) return
         val cls = fgCls
 
-        val child = Guard.child(this)
-        val reason: String? = when {
-            child && Guard.protectedScreen(cls) && !Guard.unlocked(this) -> "protect"
-            Guard.blockAll(this) && !Guard.alwaysAllowed(this, pkg) && !Guard.unlocked(this) -> "all"
-            else -> appRule(pkg, now)
-        }
-        if (reason != null && Settings.canDrawOverlays(this)) {
-            startActivity(Intent(this, BlockActivity::class.java).putExtra("pkg", pkg).putExtra("mode", reason)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
-        }
-    }
-
-    /** Ilova limiti bo'yicha bloklash kerakmi ("app" yoki null). */
-    private fun appRule(pkg: String, now: Long): String? {
-        val p = Store.prefs(this)
-        val rule = Guard.rule(this, pkg)
-        if (rule == 0) return null
-        if (p.getLong("snooze_$pkg", 0L) > now) return null
-        val block = when (rule) {
-            -2 -> true
-            -1 -> {
-                val c = Calendar.getInstance()
-                c.get(Calendar.HOUR_OF_DAY) in 8..18 && c.get(Calendar.DAY_OF_WEEK) in Calendar.MONDAY..Calendar.FRIDAY
-            }
-            else -> {
-                if (now - usageAt > 20_000L) {
-                    usageCache = UsageHelper.query(this, Store.dayStart(now), now).apps.associate { it.pkg to it.ms }
-                    usageAt = now
-                }
-                (usageCache[pkg] ?: 0L) >= rule * 60_000L
-            }
-        }
-        return if (block) "app" else null
+        if (GuardAccessibility.running) return          // maxsus imkoniyatlar xizmati o'zi tezroq bloklaydi
+        Guard.decide(this, pkg, fgCls, now)?.let { Guard.block(this, pkg, it) }
     }
 
     override fun onBind(i: Intent?): IBinder? = null

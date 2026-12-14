@@ -48,6 +48,47 @@ object Guard {
         return Store.prefs(c).getInt("limit_$pkg", 0)
     }
 
+    // ---------- qaror ----------
+    private var usageCache: Map<String, Long> = emptyMap()
+    private var usageAt = 0L
+
+    /** Ochiq ilova uchun: bloklash kerak bo'lsa sabab ("protect" / "all" / "app"), aks holda null. */
+    @Synchronized
+    fun decide(c: Context, pkg: String, cls: String?, now: Long = System.currentTimeMillis()): String? {
+        if (pkg == c.packageName) return null
+        val child = child(c)
+        if (child && protectedScreen(cls) && !unlocked(c)) return "protect"
+        if (blockAll(c) && !alwaysAllowed(c, pkg) && !unlocked(c)) return "all"
+        val p = Store.prefs(c)
+        val rule = rule(c, pkg)
+        if (rule == 0) return null
+        if (p.getLong("snooze_$pkg", 0L) > now) return null
+        val block = when (rule) {
+            -2 -> true
+            -1 -> {
+                val cal = java.util.Calendar.getInstance()
+                cal.get(java.util.Calendar.HOUR_OF_DAY) in 8..18 && cal.get(java.util.Calendar.DAY_OF_WEEK) in java.util.Calendar.MONDAY..java.util.Calendar.FRIDAY
+            }
+            else -> {
+                if (!UsageHelper.hasAccess(c)) return null
+                if (now - usageAt > 15_000L) {
+                    usageCache = UsageHelper.query(c, Store.dayStart(now), now).apps.associate { it.pkg to it.ms }
+                    usageAt = now
+                }
+                (usageCache[pkg] ?: 0L) >= rule * 60_000L
+            }
+        }
+        return if (block) "app" else null
+    }
+
+    /** To'siq ekranini ochadi. */
+    fun block(c: Context, pkg: String, mode: String) {
+        try {
+            c.startActivity(Intent(c, BlockActivity::class.java).putExtra("pkg", pkg).putExtra("mode", mode)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+        } catch (e: Exception) { }
+    }
+
     fun blockAll(c: Context) = child(c) && Store.prefs(c).getBoolean("pc_block", false)
 
     private val PROTECTED = listOf("UninstallerActivity", "UninstallAlertActivity", "DeviceAdminAdd", "DeviceAdminSettings")

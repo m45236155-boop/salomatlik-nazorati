@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Salomatlik nazorati</string>
+    <string name="guard_desc">Salomatlik nazorati qaysi ilova ochilganini bilish uchun bu xizmatdan foydalanadi: ilova limiti tugasa yoki ota-ona bloklagan bo\'lsa, to\'siq ekranini ko\'rsatadi. Xizmat ekrandagi matn, parol yoki xabarlarni o\'qimaydi.</string>
 </resources>

@@ -843,6 +843,55 @@ class MainActivity : Activity() {
             }.setNegativeButton("Bekor", null).show()
     }
 
+    /** Cheklov ishlashi uchun kerakli hamma narsa bir joyda, tuzatish tugmalari bilan. */
+    private fun guardStatusCard(): View {
+        val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
+        val on = Store.prefs(this).getBoolean("on", false)
+        val usage = UsageHelper.hasAccess(this)
+        val overlay = Settings.canDrawOverlays(this)
+        val acc = GuardAccessibility.enabled(this)
+        val battery = pm.isIgnoringBatteryOptimizations(packageName)
+        val allOk = on && usage && overlay && acc && battery
+        val c = card()
+        c.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(iconBadge(R.drawable.ic_shield, if (allOk) Ui.GREEN else Ui.RED, if (allOk) Ui.TINT_GREEN else Ui.TINT_ORANGE))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0)
+                addView(text("Cheklov holati", 15f, Ui.TEXT, true))
+                addView(text(if (allOk) "Hammasi tayyor — limitlar ishlaydi" else "Limitlar ishlashi uchun ⚠️ belgilarini yoqing", 12f, if (allOk) Ui.MUTED else Ui.RED))
+            })
+        })
+        fun row(ok: Boolean, t: String, fix: () -> Unit) = c.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(9), 0, 0)
+            addView(text((if (ok) "✅ " else "⚠️ ") + t, 13.5f, Ui.TEXT), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (!ok) addView(pill("Yoqish", Color.WHITE, Ui.ORANGE).apply { setPadding(dp(12), dp(6), dp(12), dp(6)); setOnClickListener { fix() } })
+        })
+        row(on, "Kuzatuv yoqilgan") { if (!TrackerService.start(this)) askPermissions(); handler.postDelayed({ render() }, 600) }
+        row(usage, "Ilovalar statistikasi") { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+        row(overlay, "Boshqa ilovalar ustidan ko'rsatish") {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        }
+        row(acc, "Maxsus imkoniyatlar: ilova cheklovi") {
+            android.app.AlertDialog.Builder(this).setTitle("Maxsus imkoniyatlar")
+                .setMessage("Bu xizmat qaysi ilova ochilganini darhol bilib, limit tugaganda uni yopadi. U ekrandagi matn, parol yoki xabarlarni o'qimaydi.\n\n" +
+                    "Ro'yxatdan \"Salomatlik nazorati: ilova cheklovi\" ni topib yoqing.\n\n" +
+                    "Agar tugma kulrang bo'lsa: Sozlamalar → Ilovalar → Salomatlik nazorati → yuqoridagi ⋮ → \"Cheklangan sozlamalarga ruxsat berish\", keyin qayta urinib ko'ring.")
+                .setPositiveButton("Ochish") { _, _ -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                .setNeutralButton("Ilova sozlamalari") { _, _ -> startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+                .setNegativeButton("Bekor", null).show()
+        }
+        row(battery, "Batareya tejash ilovani to'xtatmaydi") {
+            try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
+            catch (e: Exception) { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+        }
+        c.addView(text("To'siq ekranini sinab ko'rish", 13.5f, Ui.PURPLE_D, true).apply {
+            setPadding(0, dp(12), 0, 0)
+            setOnClickListener { startActivity(Intent(this@MainActivity, BlockActivity::class.java).putExtra("pkg", "com.google.android.youtube").putExtra("mode", "test")) }
+        })
+        return c
+    }
+
     /** Bola telefoni: himoya holati (administrator, ruxsatlar, PIN). */
     private fun protectionCard(): View {
         val c = card()
@@ -858,6 +907,7 @@ class MainActivity : Activity() {
         })
         row(Guard.adminActive(this), "O'chirib tashlashdan himoya") { startActivity(Guard.adminIntent(this)) }
         row(UsageHelper.hasAccess(this), "Ilovalar statistikasi") { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+        row(GuardAccessibility.enabled(this), "Maxsus imkoniyatlar: ilova cheklovi") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         row(Settings.canDrawOverlays(this), "Ilovalarni to'sish (ustidan ko'rsatish)") {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         }
@@ -1082,17 +1132,7 @@ class MainActivity : Activity() {
         val r = UsageHelper.query(this, start, start + 86_400_000L)
         val total = r.apps.sumOf { it.ms }
 
-        if (!Settings.canDrawOverlays(this)) {
-            val c = card().apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            c.addView(iconBadge(R.drawable.ic_shield, Ui.RED, Ui.TINT_ORANGE))
-            c.addView(text("Ilovani to'sish uchun \"Boshqa ilovalar ustida ko'rsatish\" ruxsatini bering", 13f, Ui.TEXT).apply { setPadding(dp(12), 0, dp(8), 0) },
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            c.addView(pill("Berish", Color.WHITE, Ui.ORANGE).apply {
-                setPadding(dp(14), dp(8), dp(14), dp(8))
-                setOnClickListener { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
-            })
-            body.addView(c, lp(b = dp(12)))
-        }
+        body.addView(guardStatusCard(), lp(b = dp(12)))
 
         val strict = pr.getBoolean("strict", false)
         val sc = card().apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
