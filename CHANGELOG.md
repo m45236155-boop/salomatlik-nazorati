@@ -1,3 +1,8 @@
+## v1.2.4
+
+- Yurilgan masofa endi doim qadamlar soni bilan tekshiriladi (mashinada yurgan yo'l "yurilgan" deb hisoblanmaydi).
+- Ilova yangilangandan keyin kuzatuv o'zi qayta yoqiladi.
+
 ## v1.2.3
 
 - "Yangilash" bildirishnomasini sinash uchun versiya.

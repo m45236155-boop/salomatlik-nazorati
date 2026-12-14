@@ -73,7 +73,10 @@ object Store {
     fun walkedKm(c: Context, start: Long): Double {
         val gps = km(day(c, start))
         val steps = prefs(c).getInt("steps_" + dayKey(start + 1000), 0)
-        if (!prefs(c).getBoolean("has_step_sensor", false)) return gps
+        val sensor = prefs(c).getBoolean("has_step_sensor", false) || steps > 0 ||
+            (c.getSystemService(Context.SENSOR_SERVICE) as android.hardware.SensorManager)
+                .getDefaultSensor(android.hardware.Sensor.TYPE_STEP_COUNTER) != null
+        if (!sensor) return gps
         return minOf(gps, steps * 0.0009)
     }
 
