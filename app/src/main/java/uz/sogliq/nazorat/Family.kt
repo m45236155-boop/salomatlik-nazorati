@@ -17,18 +17,27 @@ import java.util.TimeZone
  *
  * Firestore tuzilishi:
  *   families/{KOD}                 { parents: [uid, uid2…], created, parentKey, parentKeyExp, joinKey }
- *   families/{KOD}/children/{uid}  { name, updated, steps, sitMin, km, screenMs, unlocks, apps[], lat, lon, locAt, track[] }
+ *   families/{KOD}/children/{uid}  { name, updated, steps, sitMin, km, screenMs, unlocks, apps[], lat, lon, locAt, track[], ver, guard{} }
+ *   families/{KOD}/controls/{uid}  { blockAll, limits{pkg: daqiqa, -2 = bloklangan}, pinHash, updated }  — faqat ota-ona yozadi
  * Xavfsizlik qoidalari: firestore.rules faylida.
  */
 object Family {
-    data class AppRow(val label: String, val ms: Long)
+    data class AppRow(val label: String, val ms: Long, val pkg: String = "")
+    /** Ota-ona boshqaruvi: butun telefonni bloklash, ilova limitlari (daqiqa; -2 = butunlay bloklangan), PIN. */
+    data class Controls(val blockAll: Boolean = false, val limits: Map<String, Int> = emptyMap(), val pinHash: String = "")
     data class Pt(val lat: Double, val lon: Double)
     data class Child(
         val uid: String, val name: String, val updated: Long, val steps: Int, val sitMin: Int, val km: Double,
         val screenMs: Long, val unlocks: Int, val apps: List<AppRow>, val lat: Double?, val lon: Double?,
         val locAt: Long, val track: List<Pt>, val tracking: Boolean,
         val age: Int = 0, val active: Int = 0, val sosAt: Long = 0L,
-    )
+        val ver: String = "", val usageOk: Boolean = true, val overlayOk: Boolean = true, val adminOk: Boolean = true,
+    ) {
+        /** Eski versiyalardagi GPS xatosidan himoya: masofa qadamlar sonidan oshmasin (~0,9 m qadam). */
+        val kmSafe: Double get() = if (steps > 0) minOf(km, steps * 0.0009) else if (km > 3.0) 0.0 else km
+    }
+
+    @Volatile var controls: Map<String, Controls> = emptyMap()
 
     private const val ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
@@ -189,7 +198,10 @@ object Family {
             return (0 until a.length()).mapNotNull { a.getJSONObject(it).optJSONObject("mapValue")?.optJSONObject("fields") }
         }
         val apps = list("apps").map { AppRow(it.optJSONObject("label")?.optString("stringValue") ?: "?",
-            it.optJSONObject("ms")?.optString("integerValue")?.toLongOrNull() ?: 0L) }
+            it.optJSONObject("ms")?.optString("integerValue")?.toLongOrNull() ?: 0L,
+            it.optJSONObject("pkg")?.optString("stringValue") ?: "") }
+        val guard = f.optJSONObject("guard")?.optJSONObject("mapValue")?.optJSONObject("fields")
+        fun gb(k: String) = guard?.optJSONObject(k)?.optBoolean("booleanValue", true) ?: true
         val track = list("track").mapNotNull {
             val la = it.optJSONObject("lat")?.optDouble("doubleValue"); val lo = it.optJSONObject("lon")?.optDouble("doubleValue")
             if (la != null && lo != null && !la.isNaN() && !lo.isNaN()) Pt(la, lo) else null
@@ -197,7 +209,7 @@ object Family {
         return Child(d.getString("name").substringAfterLast('/'), s("name").ifEmpty { "Bola" }, t("updated"), l("steps").toInt(),
             l("sitMin").toInt(), dv("km") ?: 0.0, l("screenMs"), l("unlocks").toInt(), apps, dv("lat"), dv("lon"), t("locAt"), track,
             f.optJSONObject("tracking")?.optBoolean("booleanValue") ?: false,
-            l("age").toInt(), l("active").toInt(), t("sosAt"))
+            l("age").toInt(), l("active").toInt(), t("sosAt"), s("ver"), gb("usage"), gb("overlay"), gb("admin"))
     }
 
     // ---------------- Bola ----------------
@@ -209,6 +221,61 @@ object Family {
         Store.prefs(c).edit().putString("fam_name", name.trim().ifEmpty { "Bola" }).apply()
         push(c, code)
         Store.prefs(c).edit().putString("fam_role", "child").putString("fam_code", code).apply()
+    }
+
+    // ---------------- Ota-ona boshqaruvi ----------------
+
+    private fun parseControls(f: JSONObject?): Controls {
+        if (f == null) return Controls()
+        val lim = f.optJSONObject("limits")?.optJSONObject("mapValue")?.optJSONObject("fields")
+        val m = HashMap<String, Int>()
+        lim?.keys()?.forEach { k -> lim.optJSONObject(k)?.optString("integerValue")?.toIntOrNull()?.let { m[k] = it } }
+        return Controls(f.optJSONObject("blockAll")?.optBoolean("booleanValue") ?: false, m,
+            f.optJSONObject("pinHash")?.optString("stringValue") ?: "")
+    }
+
+    /** Ota-ona: hamma bolalar uchun boshqaruv sozlamalarini yuklaydi. */
+    fun fetchControls(c: Context): Map<String, Controls> {
+        val (tok, _) = token(c)
+        val (st, txt) = http("GET", "${docs(c)}/families/${code(c)}/controls?pageSize=50", null, tok)
+        if (st != 200) return controls
+        val arr = JSONObject(txt).optJSONArray("documents") ?: return emptyMap()
+        val m = HashMap<String, Controls>()
+        for (i in 0 until arr.length()) {
+            val d = arr.getJSONObject(i)
+            m[d.getString("name").substringAfterLast('/')] = parseControls(d.optJSONObject("fields"))
+        }
+        controls = m
+        return m
+    }
+
+    /** Ota-ona: bitta bola uchun boshqaruvni yozadi. */
+    fun saveControls(c: Context, childUid: String, ctl: Controls) {
+        val (tok, _) = token(c)
+        val lim = JSONObject(); ctl.limits.forEach { (k, v) -> lim.put(k, int(v.toLong())) }
+        val f = JSONObject().put("blockAll", bool(ctl.blockAll)).put("limits", map(lim))
+            .put("pinHash", str(ctl.pinHash)).put("updated", ts(System.currentTimeMillis()))
+        val (st, txt) = http("PATCH", "${docs(c)}/families/${code(c)}/controls/$childUid", JSONObject().put("fields", f).toString(), tok)
+        if (st != 200) throw IllegalStateException(if (st == 403) "Ruxsat yo'q: Firebase qoidalarini yangilang (v1.7)" else errorText(st, txt))
+        controls = controls + (childUid to ctl)
+    }
+
+    /** Bola: ota-ona sozlamalarini olib, telefonda saqlaydi (internet bo'lmasa ham ishlashi uchun). */
+    fun pullControls(c: Context) {
+        val (tok, uid) = token(c)
+        val (st, txt) = http("GET", "${docs(c)}/families/${code(c)}/controls/$uid", null, tok)
+        val p = Store.prefs(c)
+        if (st == 404) { p.edit().putBoolean("pc_block", false).putString("pc_limits", "{}").apply(); return }
+        if (st != 200) return
+        val ctl = parseControls(JSONObject(txt).optJSONObject("fields"))
+        val lim = JSONObject(); ctl.limits.forEach { (k, v) -> lim.put(k, v) }
+        p.edit().putBoolean("pc_block", ctl.blockAll).putString("pc_limits", lim.toString()).apply()
+        if (ctl.pinHash.isNotEmpty()) p.edit().putString("pin_hash", ctl.pinHash).apply()
+    }
+
+    fun pinHash(pin: String): String {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        return md.digest(("salomatlik:" + pin).toByteArray()).joinToString("") { "%02x".format(it) }
     }
 
     /** SOS: vaqt va joylashuvni darhol ota-onaga yuboradi. */
@@ -234,6 +301,11 @@ object Family {
             if (limit > 0 && ch.screenMs >= limit * 60_000L && !p.getBoolean("al_scr_${ch.uid}_$dk", false) && Store.dayStart(ch.updated) == Store.dayStart(now)) {
                 p.edit().putBoolean("al_scr_${ch.uid}_$dk", true).apply()
                 alert(c, id + 1, false, "${ch.name}: ekran vaqti ko'p", "Bugun ${UsageHelper.fmt(ch.screenMs)}. ${ch.age} yosh uchun tavsiya: kuniga ${limit / 60} soatgacha (JSST/AAP).")
+            }
+            if (!(ch.usageOk && ch.overlayOk && ch.adminOk) && !p.getBoolean("al_guard_${ch.uid}_$dk", false) && now - ch.updated < 3_600_000L) {
+                p.edit().putBoolean("al_guard_${ch.uid}_$dk", true).apply()
+                alert(c, id + 3, false, "${ch.name}: himoya o'chirilgan", "Bolaning telefonida ruxsat olib tashlangan (${listOfNotNull(
+                    "statistika".takeIf { !ch.usageOk }, "ustidan ko'rsatish".takeIf { !ch.overlayOk }, "administrator".takeIf { !ch.adminOk }).joinToString(", ")}). Cheklovlar ishlamasligi mumkin.")
             }
             if (ch.updated > 0 && now - ch.updated > 3 * 3_600_000L && p.getLong("al_old_${ch.uid}", 0L) < ch.updated) {
                 p.edit().putLong("al_old_${ch.uid}", ch.updated).apply()
@@ -262,7 +334,8 @@ object Family {
     }
 
     fun leave(c: Context) {
-        Store.prefs(c).edit().remove("fam_role").remove("fam_code").remove("fam_sent").apply()
+        Store.prefs(c).edit().remove("fam_role").remove("fam_code").remove("fam_sent")
+            .remove("pc_block").remove("pc_limits").remove("pin_hash").apply()
         children = emptyList()
     }
 
@@ -284,6 +357,11 @@ object Family {
             .put("km", dbl(Store.walkedKm(c, start)))
             .put("tracking", bool(p.getBoolean("on", false)))
             .put("active", int(p.getInt("active_$key", 0).toLong()))
+            .put("ver", str(Updater.currentVersion(c)))
+            .put("guard", map(JSONObject()
+                .put("usage", bool(UsageHelper.hasAccess(c)))
+                .put("overlay", bool(android.provider.Settings.canDrawOverlays(c)))
+                .put("admin", bool(Guard.adminActive(c)))))
             .put("age", int((Health.profile(c)?.age ?: p.getInt("fam_age", 0)).toLong()))
         val sos = p.getLong("sos_at", 0L)
         if (sos > 0) f.put("sosAt", ts(sos))
@@ -291,7 +369,7 @@ object Family {
             val r = UsageHelper.query(c, start, now)
             f.put("screenMs", int(r.apps.sumOf { it.ms }))
             f.put("unlocks", int(r.unlocks.toLong()))
-            f.put("apps", arr(r.apps.take(10).map { map(JSONObject().put("label", str(it.label)).put("ms", int(it.ms))) }))
+            f.put("apps", arr(r.apps.take(15).map { map(JSONObject().put("label", str(it.label)).put("ms", int(it.ms)).put("pkg", str(it.pkg))) }))
         }
         val last = pts.lastOrNull()
         if (last != null) {

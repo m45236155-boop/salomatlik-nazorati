@@ -386,6 +386,7 @@ class MainActivity : Activity() {
 
         body.addView(primaryButton(if (on) "Kuzatuvni o'chirish" else "Kuzatuvni yoqish",
             if (on) intArrayOf(Color.parseColor("#4D6B66"), Color.parseColor("#6B8580")) else intArrayOf(Ui.GREEN, Ui.TEAL)) {
+            if (on && Guard.needsPin(this)) { askPin("Kuzatuvni o'chirish uchun ota-ona PIN kodi kerak") { TrackerService.stop(this); handler.postDelayed({ render() }, 500) }; return@primaryButton }
             if (on) TrackerService.stop(this)
             else if (!TrackerService.start(this)) { askPermissions(); return@primaryButton }
             handler.postDelayed({ render() }, 500)
@@ -810,6 +811,69 @@ class MainActivity : Activity() {
         return c
     }
 
+    // ---------------- limit, PIN, himoya ----------------
+    /** Limit tanlash: tayyor variantlar, qo'lda kiritish, bloklash. Natija: 0 yo'q, >0 daqiqa, -1 ish soatida, -2 bloklangan. */
+    private fun limitDialog(label: String, cur: Int, allowWorkHours: Boolean, done: (Int) -> Unit) {
+        val opts = mutableListOf("Limit yo'q" to 0, "15 daqiqa" to 15, "30 daqiqa" to 30, "1 soat" to 60, "1,5 soat" to 90, "2 soat" to 120,
+            "Qo'lda kiritish…" to Int.MIN_VALUE)
+        if (allowWorkHours) opts.add("Ish soatida yopiq (du–ju 8–19)" to -1)
+        opts.add("Butunlay bloklash" to -2)
+        android.app.AlertDialog.Builder(this).setTitle("$label: kunlik limit" + if (cur > 0) " (hozir $cur daq)" else "")
+            .setItems(opts.map { it.first }.toTypedArray()) { _, w ->
+                val v = opts[w].second
+                if (v != Int.MIN_VALUE) { done(v); return@setItems }
+                val f = numField("Daqiqa (1–720)", if (cur > 0) "$cur" else "")
+                android.app.AlertDialog.Builder(this).setTitle("$label: limit, daqiqada")
+                    .setView(FrameLayout(this).apply { setPadding(dp(22), dp(8), dp(22), 0); addView(f) })
+                    .setPositiveButton("Saqlash") { _, _ ->
+                        val m = f.text.toString().toIntOrNull()
+                        if (m == null || m !in 1..720) Toast.makeText(this, "1 dan 720 gacha daqiqa kiriting", Toast.LENGTH_SHORT).show() else done(m)
+                    }.setNegativeButton("Bekor", null).show()
+            }.show()
+    }
+
+    private fun askPin(why: String, ok: () -> Unit) {
+        val f = numField("PIN", "").apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD; gravity = Gravity.CENTER
+        }
+        android.app.AlertDialog.Builder(this).setTitle("Ota-ona PIN kodi").setMessage(why)
+            .setView(FrameLayout(this).apply { setPadding(dp(22), dp(8), dp(22), 0); addView(f) })
+            .setPositiveButton("Tasdiqlash") { _, _ ->
+                if (Guard.checkPin(this, f.text.toString())) ok() else Toast.makeText(this, "PIN noto'g'ri", Toast.LENGTH_SHORT).show()
+            }.setNegativeButton("Bekor", null).show()
+    }
+
+    /** Bola telefoni: himoya holati (administrator, ruxsatlar, PIN). */
+    private fun protectionCard(): View {
+        val c = card()
+        c.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(iconBadge(R.drawable.ic_shield, Ui.GREEN, Ui.TINT_GREEN))
+            addView(text("Himoya", 15f, Ui.TEXT, true).apply { setPadding(dp(12), 0, 0, 0) })
+        })
+        fun row(ok: Boolean, t: String, fix: (() -> Unit)?) = c.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, 0)
+            addView(text((if (ok) "✅ " else "⚠️ ") + t, 13.5f, Ui.TEXT), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (!ok && fix != null) addView(pill("Yoqish", Color.WHITE, Ui.ORANGE).apply { setPadding(dp(12), dp(6), dp(12), dp(6)); setOnClickListener { fix() } })
+        })
+        row(Guard.adminActive(this), "O'chirib tashlashdan himoya") { startActivity(Guard.adminIntent(this)) }
+        row(UsageHelper.hasAccess(this), "Ilovalar statistikasi") { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+        row(Settings.canDrawOverlays(this), "Ilovalarni to'sish (ustidan ko'rsatish)") {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        }
+        row(Guard.hasPin(this), "Ota-ona PIN kodi") {
+            val f = numField("Yangi PIN (4–8 raqam)", "")
+            android.app.AlertDialog.Builder(this).setTitle("Ota-ona PIN kodi")
+                .setView(FrameLayout(this).apply { setPadding(dp(22), dp(8), dp(22), 0); addView(f) })
+                .setPositiveButton("Saqlash") { _, _ -> if (f.text.length in 4..8) { Guard.setPin(this, f.text.toString()); render() } }
+                .setNegativeButton("Bekor", null).show()
+        }
+        if (Guard.blockAll(this)) c.addView(pill("Ota-ona telefonni bloklagan", Color.WHITE, Ui.RED), lp(LinearLayout.LayoutParams.WRAP_CONTENT, t = dp(10)))
+        val pl = Guard.parentLimits(this).count { it.value != 0 }
+        if (pl > 0) c.addView(text("Ota-ona $pl ta ilovaga limit qo'ygan", 12.5f, Ui.MUTED).apply { setPadding(0, dp(8), 0, 0) })
+        return c
+    }
+
     // ---------------- profil va TVI ----------------
     private fun profileCard(pr: Health.Profile?): View {
         val c = card()
@@ -1049,16 +1113,22 @@ class MainActivity : Activity() {
         val max = (r.apps.firstOrNull()?.ms ?: 1L).toFloat()
         val apps = r.apps.take(30)
         for ((idx, a) in apps.withIndex()) {
-            val lim = pr.getInt("limit_${a.pkg}", 0)
+            val lim = Guard.rule(this, a.pkg)
             val over = lim > 0 && a.ms >= lim * 60_000L
             val row = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, dp(8))
                 setOnClickListener {
-                    val steps = listOf(0, 15, 30, 60, 90, 120, -1)
-                    val nx = steps[(steps.indexOf(lim).coerceAtLeast(0) + 1) % steps.size]
-                    val e = pr.edit()
-                    if (nx == 0) e.remove("limit_${a.pkg}") else e.putInt("limit_${a.pkg}", nx)
-                    e.apply(); render()
+                    if (Guard.child(this@MainActivity) && (Guard.parentLimits(this@MainActivity)[a.pkg] ?: 0) != 0) {
+                        Toast.makeText(this@MainActivity, "Bu limitni ota-onangiz qo'ygan", Toast.LENGTH_SHORT).show(); return@setOnClickListener
+                    }
+                    val apply = {
+                        limitDialog(a.label, lim, Guard.child(this@MainActivity).not()) { nx ->
+                            val e = pr.edit()
+                            if (nx == 0) e.remove("limit_${a.pkg}") else e.putInt("limit_${a.pkg}", nx)
+                            e.apply(); render()
+                        }
+                    }
+                    if (Guard.needsPin(this@MainActivity)) askPin("Limitni o'zgartirish uchun ota-ona PIN kodi kerak") { apply() } else apply()
                 }
             }
             val icon = ImageView(this).apply {
@@ -1078,6 +1148,7 @@ class MainActivity : Activity() {
             mid.addView(track, lp(h = dp(6), t = dp(5)))
             row.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             row.addView(when {
+                lim == -2 -> pill("bloklangan", Color.WHITE, Ui.RED)
                 lim == -1 -> pill("ish soatida yopiq", Ui.PURPLE_D, Ui.TINT_PURPLE)
                 over -> pill("limit $lim d", Ui.RED, Ui.TINT_ORANGE)
                 lim > 0 -> pill("limit $lim d", Color.parseColor("#0B8A66"), Ui.TINT_GREEN)
@@ -1088,7 +1159,7 @@ class MainActivity : Activity() {
         }
         if (apps.isEmpty()) list.addView(text("Bu kun uchun ma'lumot yo'q.", 14f, Ui.MUTED).apply { setPadding(dp(4), dp(8), dp(4), dp(8)) })
         body.addView(list, lp(b = dp(10)))
-        body.addView(hint("Ilovani bossangiz qoida o'zgaradi: limit 15/30/60/90/120 daqiqa yoki \"ish soatida yopiq\" (du–ju 8–19). Limit tugasa, to'siq ekrani chiqadi. Kuzatuv yoqilgan bo'lishi shart."))
+        body.addView(hint("Ilovani bossangiz limit tanlanadi: tayyor variantlar yoki o'zingiz daqiqani yozasiz. Limit tugasa, to'siq ekrani chiqadi. Kuzatuv va \"ustidan ko'rsatish\" ruxsati yoqilgan bo'lishi shart."))
 
         return page(header(Ui.HEADERS[1], "Raqamli farovonlik", short(total).replace("daq", "d"),
             "Jami ekran vaqti • qulf ${r.unlocks} marta ochildi", 56), 36, body)
@@ -1301,7 +1372,7 @@ class MainActivity : Activity() {
         if (Family.role(this) != "parent" || Family.loading || !Family.configured(this)) return
         Family.loading = true
         Thread {
-            try { Family.children = Family.fetchChildren(this); Family.lastError = null; Family.fetchFamily(this) }
+            try { Family.children = Family.fetchChildren(this); Family.lastError = null; Family.fetchFamily(this); Family.fetchControls(this) }
             catch (e: Exception) { Family.lastError = e.message ?: "Internet xatosi" }
             Family.loading = false
             runOnUiThread { if (tab == 4) render() }
@@ -1362,9 +1433,17 @@ class MainActivity : Activity() {
                 child.addView(nameIn, lp(t = dp(12)))
                 child.addView(ageIn, lp(t = dp(8)))
                 child.addView(codeIn, lp(t = dp(8)))
+                val pinIn = field("Ota-ona PIN kodi (4–8 raqam)").apply {
+                    inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+                }
+                child.addView(pinIn, lp(t = dp(8)))
+                child.addView(text("PIN kodni ota-ona kiritadi. U bilan ilovani o'chirish, kuzatuvni to'xtatish va bloklarni ochish mumkin.", 12f, Ui.MUTED).apply { setPadding(dp(4), dp(6), 0, 0) })
                 child.addView(primaryButton(if (Family.loading) "Kutilmoqda…" else "Ulanish") {
                     if (Family.loading) return@primaryButton
                     val cd = codeIn.text.toString(); val nm = nameIn.text.toString()
+                    val pin = pinIn.text.toString()
+                    if (pin.length !in 4..8) { Toast.makeText(this, "Ota-ona PIN kodini kiriting (4–8 raqam)", Toast.LENGTH_LONG).show(); return@primaryButton }
+                    Guard.setPin(this, pin)
                     ageIn.text.toString().toIntOrNull()?.takeIf { it in 1..99 }?.let { Store.prefs(this).edit().putInt("fam_age", it).apply() }
                     Family.loading = true
                     Thread {
@@ -1373,6 +1452,7 @@ class MainActivity : Activity() {
                         runOnUiThread {
                             Toast.makeText(this, err ?: "Ulandi ✅", Toast.LENGTH_LONG).show()
                             if (err == null && !Store.prefs(this).getBoolean("on", false)) TrackerService.start(this)
+                            if (err == null && !Guard.adminActive(this)) try { startActivity(Guard.adminIntent(this)) } catch (e: Exception) { }
                             render()
                         }
                     }.start()
@@ -1416,6 +1496,7 @@ class MainActivity : Activity() {
                     setPadding(0, dp(12), 0, 0); setLineSpacing(0f, 1.15f)
                 })
                 body.addView(sosButton(), lp(b = dp(12)))
+                body.addView(protectionCard(), lp(b = dp(12)))
                 if (!p.getBoolean("on", false))
                     c.addView(pill("Kuzatuv o'chiq: ma'lumot yuborilmayapti", Ui.RED, Ui.TINT_ORANGE), lp(LinearLayout.LayoutParams.WRAP_CONTENT, t = dp(10)))
                 c.addView(primaryButton(if (Family.loading) "Yuborilmoqda…" else "Hozir yuborish") {
@@ -1431,7 +1512,10 @@ class MainActivity : Activity() {
                     gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4))
                     setOnClickListener {
                         android.app.AlertDialog.Builder(this@MainActivity).setMessage("Ota-ona bilan aloqa uzilsinmi?")
-                            .setPositiveButton("Uzish") { _, _ -> Family.leave(this@MainActivity); render() }
+                            .setPositiveButton("Uzish") { _, _ ->
+                                if (Guard.needsPin(this@MainActivity)) askPin("Uzish uchun ota-ona PIN kodi kerak") { Family.leave(this@MainActivity); render() }
+                                else { Family.leave(this@MainActivity); render() }
+                            }
                             .setNegativeButton("Yo'q", null).show()
                     }
                 })
@@ -1616,17 +1700,54 @@ class MainActivity : Activity() {
         grid.addView(stat(R.drawable.ic_steps, Ui.GREEN, Ui.TINT_GREEN, "${ch.steps}", "qadam"), w())
         grid.addView(stat(R.drawable.ic_screen, Ui.PURPLE, Ui.TINT_PURPLE, short(ch.screenMs), "ekran"), w())
         grid.addView(stat(R.drawable.ic_sit, Ui.ORANGE, Ui.TINT_ORANGE, short(ch.sitMin * 60_000L), "o'tirgan"), w())
-        grid.addView(stat(R.drawable.ic_pin, Ui.MAP_BLUE, Ui.TINT_BLUE, "%.1f km".format(ch.km), "yurgan"), w())
+        grid.addView(stat(R.drawable.ic_pin, Ui.MAP_BLUE, Ui.TINT_BLUE, "%.1f km".format(ch.kmSafe), "yurgan"), w())
         c.addView(grid)
         val lim = Health.screenLimitForAge(ch.age)
         c.addView(text("Telefon qulfi ${ch.unlocks} marta ochildi • faol ${ch.active} daq / 60" +
             (if (lim > 0) "\nEkran vaqti tavsiyasi: kuniga ${lim / 60} soatgacha" else ""), 12.5f, Ui.MUTED).apply { setPadding(dp(4), dp(10), 0, 0) })
 
+        // versiya va himoya holati
+        val warn = mutableListOf<String>()
+        if (ch.ver.isEmpty() || Updater.newer("1.7", ch.ver)) warn.add("Bolaning ilovasi eski (${ch.ver.ifEmpty { "1.4 dan oldingi" }}) — yangilang")
+        if (!ch.usageOk) warn.add("Statistika ruxsati o'chiq")
+        if (!ch.overlayOk) warn.add("\"Ustidan ko'rsatish\" ruxsati o'chiq — limitlar ishlamaydi")
+        if (!ch.adminOk) warn.add("O'chirishdan himoya yoqilmagan")
+        if (warn.isNotEmpty()) c.addView(text(warn.joinToString("\n") { "⚠️ $it" }, 12.5f, Ui.RED).apply {
+            background = Ui.rounded(Ui.TINT_ORANGE, dp(12).toFloat()); setPadding(dp(10), dp(8), dp(10), dp(8)); setLineSpacing(0f, 1.2f)
+        }, lp(t = dp(10)))
+
+        // boshqaruv
+        val ctl = Family.controls[ch.uid] ?: Family.Controls()
+        fun save(n: Family.Controls) = Thread {
+            val err = try { Family.saveControls(this, ch.uid, n); null } catch (e: Exception) { e.message }
+            runOnUiThread { Toast.makeText(this, err ?: "Saqlandi. Bolaning telefoniga 1 daqiqa ichida yetib boradi", Toast.LENGTH_SHORT).show(); render() }
+        }.start()
+        c.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(10), dp(6), dp(10))
+            background = Ui.rounded(if (ctl.blockAll) Ui.TINT_ORANGE else Ui.BG, dp(14).toFloat())
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(text("Telefonni bloklash", 14.5f, if (ctl.blockAll) Ui.RED else Ui.TEXT, true))
+                addView(text(if (ctl.blockAll) "Bloklangan: faqat qo'ng'iroq ishlaydi" else "Barcha ilovalar yopiladi, qo'ng'iroq ishlaydi", 11.5f, Ui.MUTED))
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(Switch(context).apply { isChecked = ctl.blockAll; setOnCheckedChangeListener { _, v -> save(ctl.copy(blockAll = v)) } })
+        }, lp(t = dp(10)))
+        c.addView(text("PIN kodni o'zgartirish", 13f, Ui.PINK, true).apply {
+            setPadding(dp(4), dp(10), 0, 0)
+            setOnClickListener {
+                val f = numField("Yangi PIN (4–8 raqam)", "")
+                android.app.AlertDialog.Builder(this@MainActivity).setTitle("${ch.name}: ota-ona PIN kodi")
+                    .setView(FrameLayout(this@MainActivity).apply { setPadding(dp(22), dp(8), dp(22), 0); addView(f) })
+                    .setPositiveButton("Saqlash") { _, _ -> if (f.text.length in 4..8) save(ctl.copy(pinHash = Family.pinHash(f.text.toString()))) }
+                    .setNegativeButton("Bekor", null).show()
+            }
+        })
+
         // ilovalar
         if (ch.apps.isNotEmpty()) {
             c.addView(text("Ko'p ishlatgan ilovalari", 14f, Ui.TEXT, true).apply { setPadding(0, dp(12), 0, dp(4)) })
             val max = ch.apps.maxOf { it.ms }.coerceAtLeast(1L).toFloat()
-            for (a in ch.apps.take(6)) {
+            for (a in ch.apps.take(12)) {
                 c.addView(LinearLayout(this).apply {
                     gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(4), 0, dp(4))
                     addView(text(a.label, 13f, Ui.TEXT).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(dp(110), ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -1636,6 +1757,16 @@ class MainActivity : Activity() {
                         FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT).also { l -> track.post { l.width = (track.width * frac).toInt(); track.requestLayout() } })
                     addView(track, LinearLayout.LayoutParams(0, dp(6), 1f).apply { setMargins(dp(8), 0, dp(8), 0) })
                     addView(text(short(a.ms), 12f, Ui.MUTED))
+                    if (a.pkg.isNotEmpty()) {
+                        val l = ctl.limits[a.pkg] ?: 0
+                        val over = l > 0 && a.ms >= l * 60_000L
+                        addView(pill(when { l == -2 -> "blok"; l > 0 -> "$l d"; else -> "+ limit" },
+                            if (l == -2 || over) Color.WHITE else if (l > 0) Color.parseColor("#0B8A66") else Ui.MUTED,
+                            if (l == -2 || over) Ui.RED else if (l > 0) Ui.TINT_GREEN else Ui.LINE).apply {
+                            setPadding(dp(8), dp(4), dp(8), dp(4))
+                            setOnClickListener { limitDialog(a.label, l, false) { v -> save(ctl.copy(limits = ctl.limits + (a.pkg to v))) } }
+                        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(6) })
+                    }
                 })
             }
         }

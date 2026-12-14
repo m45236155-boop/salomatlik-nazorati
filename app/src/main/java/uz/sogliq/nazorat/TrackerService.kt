@@ -57,41 +57,61 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
         }
     }
 
+    private var fgCls: String? = null
+    private var evInit = false
+
     private fun guardTick() {
         if (!UsageHelper.hasAccess(this)) return
-        val p = Store.prefs(this)
         val now = System.currentTimeMillis()
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        if (!evInit) { evFrom = now - 10 * 60_000L; evInit = true }
+        // hodisalar bir necha soniya kechikib keladi: oxirgi ko'rilgan hodisadan davom etamiz, "hozir"dan emas
         val ev = usm.queryEvents(evFrom, now)
         val e = UsageEvents.Event()
+        var lastTs = evFrom
         while (ev.hasNextEvent()) {
             ev.getNextEvent(e)
-            if (e.eventType == UsageEvents.Event.ACTIVITY_RESUMED) fgPkg = e.packageName
+            if (e.eventType == UsageEvents.Event.ACTIVITY_RESUMED) { fgPkg = e.packageName; fgCls = e.className }
+            if (e.timeStamp > lastTs) lastTs = e.timeStamp
         }
-        evFrom = now - 1000
+        evFrom = maxOf(lastTs + 1, now - 60_000L)
         val pkg = fgPkg ?: return
         if (pkg == packageName) return
-        val rule = p.getInt("limit_$pkg", 0)
-        if (rule == 0) return
-        if (p.getLong("snooze_$pkg", 0L) > now) return
+        val cls = fgCls
 
-        val block: Boolean
-        if (rule == -1) {
-            val c = Calendar.getInstance()
-            val h = c.get(Calendar.HOUR_OF_DAY)
-            val d = c.get(Calendar.DAY_OF_WEEK)
-            block = h in 8..18 && d in Calendar.MONDAY..Calendar.FRIDAY
-        } else {
-            if (now - usageAt > 20_000L) {
-                usageCache = UsageHelper.query(this, Store.dayStart(now), now).apps.associate { it.pkg to it.ms }
-                usageAt = now
-            }
-            block = (usageCache[pkg] ?: 0L) >= rule * 60_000L
+        val child = Guard.child(this)
+        val reason: String? = when {
+            child && Guard.protectedScreen(cls) && !Guard.unlocked(this) -> "protect"
+            Guard.blockAll(this) && !Guard.alwaysAllowed(this, pkg) && !Guard.unlocked(this) -> "all"
+            else -> appRule(pkg, now)
         }
-        if (block && Settings.canDrawOverlays(this)) {
-            startActivity(Intent(this, BlockActivity::class.java).putExtra("pkg", pkg)
+        if (reason != null && Settings.canDrawOverlays(this)) {
+            startActivity(Intent(this, BlockActivity::class.java).putExtra("pkg", pkg).putExtra("mode", reason)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         }
+    }
+
+    /** Ilova limiti bo'yicha bloklash kerakmi ("app" yoki null). */
+    private fun appRule(pkg: String, now: Long): String? {
+        val p = Store.prefs(this)
+        val rule = Guard.rule(this, pkg)
+        if (rule == 0) return null
+        if (p.getLong("snooze_$pkg", 0L) > now) return null
+        val block = when (rule) {
+            -2 -> true
+            -1 -> {
+                val c = Calendar.getInstance()
+                c.get(Calendar.HOUR_OF_DAY) in 8..18 && c.get(Calendar.DAY_OF_WEEK) in Calendar.MONDAY..Calendar.FRIDAY
+            }
+            else -> {
+                if (now - usageAt > 20_000L) {
+                    usageCache = UsageHelper.query(this, Store.dayStart(now), now).apps.associate { it.pkg to it.ms }
+                    usageAt = now
+                }
+                (usageCache[pkg] ?: 0L) >= rule * 60_000L
+            }
+        }
+        return if (block) "app" else null
     }
 
     override fun onBind(i: Intent?): IBinder? = null
@@ -224,6 +244,8 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
         if (hm % 30 == 0) Updater.check(this)   // o'zi soatiga bir marta tekshiradi
         if (hm % 2 == 0 && Family.role(this) == "parent" && Family.configured(this))
             Thread { try { val l = Family.fetchChildren(this); Family.children = l; Family.checkAlerts(this, l) } catch (e: Exception) { } }.start()
+        if (Family.role(this) == "child" && Family.configured(this))
+            Thread { try { Family.pullControls(this) } catch (e: Exception) { } }.start()
         if (hm % 5 == 0 && Family.role(this) == "child" && Family.configured(this))
             Thread { try { Family.push(this) } catch (e: Exception) { } }.start()
         // faol daqiqalar: daqiqasiga 80+ qadam = o'rtacha jadallikdagi yurish (JSST hisobiga kiradi)

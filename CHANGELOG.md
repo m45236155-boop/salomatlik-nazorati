@@ -1,3 +1,13 @@
+## v1.7 — Ota-ona nazorati
+
+- Limitlar endi ishonchli ishlaydi: ochiq ilova to'g'ri aniqlanadi (hodisalar kechikib kelsa ham), "15 daqiqa ruxsat" kuniga faqat 1 marta.
+- Limitni qo'lda kiritish (1–720 daqiqa) va "butunlay bloklash".
+- Ota-ona telefonidan: bolaning telefonini bloklash (faqat qo'ng'iroq ishlaydi), har bir ilovaga limit yoki blok, PIN kodni o'zgartirish.
+- Bola telefonida ota-ona PIN kodi: kuzatuvni o'chirish, oiladan uzish, limitni o'zgartirish va blokni ochish faqat PIN bilan.
+- O'chirib tashlashdan himoya: qurilma administratori; o'chirish va administratorni bekor qilish oynalari PIN kodsiz ochilmaydi.
+- Bolaning telefonida ruxsat olib tashlansa yoki ilova eski bo'lsa, ota-onaga ogohlantirish.
+- Ota-ona ekranida masofa qadamlar soni bilan tekshiriladi (eski versiyadagi 84 km kabi xatolar chiqmaydi).
+
 ## v1.6.1
 
 - "+" va "−" tugmalari bosilganda ekran endi miltillamaydi va tepaga qochmaydi (sahifa o'z joyida yangilanadi).
