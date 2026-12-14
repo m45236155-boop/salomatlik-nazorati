@@ -1,3 +1,15 @@
+## v1.3 — Profil va xalqaro normalar
+
+- Profil: ism, yosh, jins, bo'y, vazn, kasb.
+- Tana vazni indeksi (TVI) rangli shkala bilan, me'yoriy vazn oralig'i va maslahat (JSST).
+- Vazn tarixi grafigi va "Vaznni kiritish" tugmasi.
+- Yoshga mos qadam maqsadi (bolalar 11 000, kattalar 8 000, 65+ yosh 7 000).
+- Faol daqiqalar: daqiqasiga 80+ qadam (JSST: kattalar haftasiga 150 daq, bolalar kuniga 60 daq).
+- Suv: vaznga qarab kunlik me'yor, +1 stakan tugmasi va "+1 stakan ichdim" tugmali eslatma.
+- 20-20-20 ko'z dami: ekranga 20 daqiqa qaralganda eslatma.
+- Turish eslatmasi endi standart 30 daqiqa (JSST tavsiyasi).
+- Yoshga mos uyqu va ekran vaqti tavsiyasi.
+
 ## v1.2.4
 
 - Yurilgan masofa endi doim qadamlar soni bilan tekshiriladi (mashinada yurgan yo'l "yurilgan" deb hisoblanmaydi).

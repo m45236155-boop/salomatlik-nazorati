@@ -254,6 +254,8 @@ class MainActivity : Activity() {
         val body = column()
 
         Updater.available?.let { rel -> body.addView(updateCard(rel), lp(b = dp(12))) }
+        val pr = Health.profile(this)
+        body.addView(profileCard(pr), lp(b = dp(12)))
 
         // qadam halqasi
         val ringCard = card().apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -284,14 +286,32 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(6) })
         body.addView(grid, lp(b = dp(12)))
 
+        // JSST normalari: faol daqiqalar va suv
+        body.addView(normsCard(pr, key), lp(b = dp(12)))
+
+        // 20-20-20
+        val eyeOn = p.getBoolean("eye_on", true)
+        val eye = card().apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        eye.addView(iconBadge(R.drawable.ic_eye, Ui.PURPLE, Ui.TINT_PURPLE))
+        eye.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(6), 0)
+            addView(text("20-20-20 ko'z dami", 14.5f, Ui.TEXT, true))
+            addView(text("Har 20 daq ekrandan keyin • bugun ${p.getInt("eye_$key", 0)} marta", 12f, Ui.MUTED))
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        eye.addView(Switch(this).apply {
+            isChecked = eyeOn
+            setOnCheckedChangeListener { _, v -> p.edit().putBoolean("eye_on", v).apply() }
+        })
+        body.addView(eye, lp(b = dp(12)))
+
         // eslatma
-        val sit = p.getInt("sitMin", 45)
+        val sit = p.getInt("sitMin", 30)
         val rem = card().apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         rem.addView(iconBadge(R.drawable.ic_bell, Ui.PURPLE, Ui.TINT_PURPLE))
         rem.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(6), 0)
             addView(text("Turish eslatmasi", 14.5f, Ui.TEXT, true))
-            addView(text("har $sit daqiqada • 8:00–20:00", 12f, Ui.MUTED))
+            addView(text("har $sit daqiqada • 8:00–20:00" + if (sit <= 30) " • JSST ✓" else "", 12f, Ui.MUTED))
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         rem.addView(squareButton("−") { p.edit().putInt("sitMin", maxOf(15, sit - 5)).apply(); render() })
         rem.addView(squareButton("+") { p.edit().putInt("sitMin", minOf(120, sit + 5)).apply(); render() })
@@ -303,10 +323,155 @@ class MainActivity : Activity() {
             else if (!TrackerService.start(this)) { askPermissions(); return@primaryButton }
             handler.postDelayed({ render() }, 500)
         }, lp(b = dp(10)))
-        body.addView(hint("💡 Qadamni telefon sezadi. Ish paytida telefonni cho'ntakda yoki yoningizda olib yuring."))
+        body.addView(hint("💡 Qadamni telefon sezadi. Ish paytida telefonni cho'ntakda yoki yoningizda olib yuring.\n" +
+            "😴 Tavsiya etilgan uyqu: ${Health.sleepNorm(pr)}." +
+            (Health.screenLimitMin(pr).takeIf { it > 0 }?.let { "\n📱 Yoshingiz uchun ekran vaqti (o'yin-kulgi): kuniga ${it / 60} soatdan oshmasin." } ?: "")))
         body.addView(text("Versiya ${Updater.currentVersion(this)}", 11f, Ui.NAV_OFF).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0) })
 
         return page(header(Ui.HEADERS[0], greeting(), dayTitle(start), df.format(Date(start)), 62, hero = true), 44, body)
+    }
+
+    // ---------------- profil va TVI ----------------
+    private fun profileCard(pr: Health.Profile?): View {
+        val c = card()
+        if (pr == null) {
+            c.orientation = LinearLayout.HORIZONTAL; c.gravity = Gravity.CENTER_VERTICAL
+            c.addView(iconBadge(R.drawable.ic_user, Ui.GREEN, Ui.TINT_GREEN))
+            c.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0)
+                addView(text("Profilingizni to'ldiring", 14.5f, Ui.TEXT, true))
+                addView(text("Yosh, bo'y va vazn bo'yicha TVI va shaxsiy normalar", 12f, Ui.MUTED))
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            c.addView(pill("To'ldirish", Color.WHITE, Ui.GREEN).apply { setPadding(dp(14), dp(8), dp(14), dp(8)) })
+            c.setOnClickListener { profileDialog(null) }
+            return c
+        }
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        top.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(text("${pr.name.ifBlank { "Mening profilim" }}, ${pr.age} yosh", 16f, Ui.TEXT, true))
+            addView(text("${Health.PROFESSIONS.getOrElse(pr.profession) { "" }} • ${pr.heightCm} sm • ${fmtKg(pr.weightKg)} kg", 12f, Ui.MUTED))
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(FrameLayout(this).apply {
+            background = Ui.rounded(Ui.LINE, dp(11).toFloat())
+            addView(ImageView(context).apply { setImageResource(R.drawable.ic_edit); imageTintList = ColorStateList.valueOf(Ui.GREEN) },
+                FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
+            setOnClickListener { profileDialog(pr) }
+        }, LinearLayout.LayoutParams(dp(36), dp(36)))
+        c.addView(top)
+
+        val b = Health.bmi(pr)
+        val cat = Health.bmiCat(b)
+        c.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(12), 0, dp(4))
+            addView(text("TVI", 13f, Ui.MUTED, true).apply { setPadding(0, 0, dp(8), 0) })
+            addView(text("%.1f".format(b), 28f, Ui.TEXT, true).apply { setPadding(0, 0, dp(10), 0) })
+            if (!pr.isChild) addView(pill(cat.name, Color.WHITE, cat.color))
+        })
+        if (!pr.isChild) c.addView(BmiBar(this, b), lp(b = dp(4)))
+        c.addView(text(Health.advice(pr), 12.5f, Ui.MUTED).apply { setLineSpacing(0f, 1.15f); setPadding(0, dp(4), 0, 0) })
+
+        val w = Health.weights(this)
+        if (w.size >= 2) {
+            val diff = w.last().second - w.first().second
+            c.addView(text("Vazn tarixi • ${if (diff <= 0) "" else "+"}${fmtKg(diff)} kg", 13f, Ui.TEXT, true).apply { setPadding(0, dp(12), 0, 0) })
+            c.addView(LineView(this, w.map { it.second }), lp(h = dp(56)))
+        }
+        c.addView(pill("Vaznni kiritish", Ui.GREEN, Ui.TINT_GREEN).apply {
+            gravity = Gravity.CENTER; setPadding(dp(14), dp(9), dp(14), dp(9))
+            setOnClickListener { weightDialog(pr) }
+        }, lp(t = dp(12)))
+        return c
+    }
+
+    private fun fmtKg(v: Float) = if (v % 1f == 0f) v.toInt().toString() else "%.1f".format(v)
+
+    private fun numField(hint: String, v: String, decimal: Boolean = false) = android.widget.EditText(this).apply {
+        this.hint = hint; setText(v); textSize = 15f
+        inputType = android.text.InputType.TYPE_CLASS_NUMBER or (if (decimal) android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL else 0)
+    }
+
+    private fun profileDialog(pr: Health.Profile?) {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(8), dp(22), 0) }
+        val name = android.widget.EditText(this).apply { hint = "Ismingiz"; setText(pr?.name ?: ""); textSize = 15f }
+        val year = numField("Tug'ilgan yil (masalan, 1988)", pr?.birthYear?.toString() ?: "")
+        val h = numField("Bo'y, sm", pr?.heightCm?.toString() ?: "")
+        val w = numField("Vazn, kg", pr?.weightKg?.let { fmtKg(it) } ?: "", true)
+        val sex = android.widget.RadioGroup(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val male = android.widget.RadioButton(this).apply { text = "Erkak"; id = View.generateViewId() }
+        val female = android.widget.RadioButton(this).apply { text = "Ayol"; id = View.generateViewId() }
+        sex.addView(male); sex.addView(female)
+        sex.check(if (pr?.male != false) male.id else female.id)
+        val job = android.widget.Spinner(this).apply {
+            adapter = android.widget.ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, Health.PROFESSIONS)
+            setSelection(pr?.profession ?: 0)
+        }
+        box.addView(name); box.addView(year); box.addView(h); box.addView(w); box.addView(sex)
+        box.addView(text("Kasbingiz", 12f, Ui.MUTED).apply { setPadding(dp(4), dp(10), 0, 0) }); box.addView(job)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Mening profilim")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("Saqlash") { _, _ ->
+                val y = year.text.toString().toIntOrNull()
+                val hc = h.text.toString().toIntOrNull()
+                val wk = w.text.toString().replace(',', '.').toFloatOrNull()
+                val nowY = Calendar.getInstance().get(Calendar.YEAR)
+                if (y == null || y !in (nowY - 110)..(nowY - 2) || hc == null || hc !in 60..250 || wk == null || wk !in 8f..300f) {
+                    Toast.makeText(this, "Yil, bo'y va vaznni to'g'ri kiriting", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                Health.save(this, Health.Profile(name.text.toString().trim(), y, sex.checkedRadioButtonId == male.id, hc, wk, job.selectedItemPosition))
+                render()
+            }
+            .setNegativeButton("Bekor", null)
+            .show()
+    }
+
+    private fun weightDialog(pr: Health.Profile) {
+        val w = numField("Vazn, kg", fmtKg(pr.weightKg), true)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Bugungi vazn")
+            .setView(FrameLayout(this).apply { setPadding(dp(22), dp(8), dp(22), 0); addView(w) })
+            .setPositiveButton("Saqlash") { _, _ ->
+                val wk = w.text.toString().replace(',', '.').toFloatOrNull()
+                if (wk == null || wk !in 8f..300f) { Toast.makeText(this, "Vaznni to'g'ri kiriting", Toast.LENGTH_SHORT).show(); return@setPositiveButton }
+                if (wk == pr.weightKg) Health.logWeight(this, wk)
+                Health.save(this, pr.copy(weightKg = wk))
+                render()
+            }
+            .setNegativeButton("Bekor", null)
+            .show()
+    }
+
+    /** Faol daqiqalar va suv — JSST/EFSA normalariga nisbatan. */
+    private fun normsCard(pr: Health.Profile?, key: String): View {
+        val p = Store.prefs(this)
+        val row = LinearLayout(this)
+        val act = p.getInt("active_$key", 0)
+        val actGoal = Health.activeGoal(pr)
+        val a = card(12).apply { gravity = Gravity.CENTER_HORIZONTAL }
+        a.addView(RingView(this, act / actGoal.toFloat(), "$act", "/ $actGoal daq", 17f,
+            intArrayOf(Ui.ORANGE, Ui.AMBER, Ui.ORANGE2, Ui.ORANGE), 8f), LinearLayout.LayoutParams(dp(84), dp(84)))
+        a.addView(text("Faol daqiqalar", 13f, Ui.TEXT, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0) })
+        a.addView(text(if (pr?.isChild == true) "JSST: kuniga 60 daq" else "JSST: haftasiga 150 daq", 11f, Ui.MUTED).apply { gravity = Gravity.CENTER })
+        row.addView(a, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { rightMargin = dp(6) })
+
+        val dk = key
+        val drunk = Health.water(this, dk)
+        val wGoal = Health.waterGlasses(pr)
+        val today = dayOffset == 0
+        val wc = card(12).apply { gravity = Gravity.CENTER_HORIZONTAL }
+        wc.addView(RingView(this, drunk / wGoal.toFloat(), "$drunk", "/ $wGoal stakan", 17f,
+            intArrayOf(Ui.BLUE, Color.parseColor("#4FC3F7"), Ui.MAP_BLUE, Ui.BLUE), 8f), LinearLayout.LayoutParams(dp(84), dp(84)))
+        wc.addView(text("Suv • ${"%.1f".format(Health.waterGoalMl(pr) / 1000f)} L", 13f, Ui.TEXT, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0) })
+        if (today) wc.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0)
+            addView(squareButton("−") { Health.addWater(this@MainActivity, -1); render() }.apply { layoutParams = LinearLayout.LayoutParams(dp(34), dp(30)) })
+            addView(squareButton("+1") { Health.addWater(this@MainActivity, 1); render() }.apply {
+                textSize = 14f; layoutParams = LinearLayout.LayoutParams(dp(48), dp(30)).apply { leftMargin = dp(6) } })
+        }) else wc.addView(text("EFSA tavsiyasi", 11f, Ui.MUTED).apply { gravity = Gravity.CENTER })
+        row.addView(wc, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { leftMargin = dp(6) })
+        return row
     }
 
     private fun updateCard(rel: Updater.Release): View {

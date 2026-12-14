@@ -35,6 +35,8 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
     private var winTime = 0L
     private var lastRemind = 0L
     private var lastPoint: Store.Pt? = null
+    private var stepsAtTick = -1
+    private var eyeRun = 0
 
     private val tick = object : Runnable {
         override fun run() {
@@ -190,7 +192,7 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
         val now = System.currentTimeMillis()
         val p = Store.prefs(this)
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        val sitMin = p.getInt("sitMin", 45)
+        val sitMin = p.getInt("sitMin", 30)
         val idle = (now - lastMove) / 60_000
 
         if (idle >= 2) {
@@ -208,6 +210,34 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
         if (hm % 30 == 0) Updater.check(this)   // o'zi soatiga bir marta tekshiradi
         if (hm % 5 == 0 && Family.role(this) == "child" && Family.configured(this))
             Thread { try { Family.push(this) } catch (e: Exception) { } }.start()
+        // faol daqiqalar: daqiqasiga 80+ qadam = o'rtacha jadallikdagi yurish (JSST hisobiga kiradi)
+        val stepsNow = p.getInt("steps_$dk", 0)
+        if (stepsAtTick in 0..stepsNow && stepsNow - stepsAtTick >= 80)
+            p.edit().putInt("active_$dk", p.getInt("active_$dk", 0) + 1).apply()
+        stepsAtTick = stepsNow
+
+        // 20-20-20: ekranga 20 daqiqa uzluksiz qaralsa, ko'zga dam
+        val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
+        if (pm.isInteractive) eyeRun++ else eyeRun = 0
+        if (p.getBoolean("eye_on", true) && eyeRun >= 20) {
+            eyeRun = 0
+            p.edit().putInt("eye_$dk", p.getInt("eye_$dk", 0) + 1).apply()
+            notifyUser(4, "Ko'zlarga dam bering 👀", "20 soniya davomida 6 metr (20 fut) uzoqlikdagi narsaga qarang. Ko'zni bir necha marta yumib-oching.")
+        }
+
+        // suv eslatmasi: 9:00–21:00, ~1,5 soatda bir, me'yor bajarilmagan bo'lsa
+        if (p.getBoolean("water_on", true) && hour in 9..20 && hm % 15 == 0) {
+            val pr = Health.profile(this)
+            val goal = Health.waterGlasses(pr)
+            val drunk = Health.water(this)
+            val dayFrac = ((hm - 9 * 60) / (12 * 60f)).coerceIn(0f, 1f)
+            val last = p.getLong("water_last", 0L).coerceAtLeast(p.getLong("water_rem", 0L))
+            if (drunk < goal && drunk < goal * dayFrac + 1 && now - last >= 90 * 60_000L) {
+                p.edit().putLong("water_rem", now).apply()
+                waterReminder(drunk, goal)
+            }
+        }
+
         val working = hour in 8..19
         if (working && idle >= sitMin && now - lastRemind >= 10 * 60_000L) {
             lastRemind = now
@@ -220,6 +250,19 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
                 .build()
             (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(2, n)
         }
+    }
+
+    private fun waterReminder(drunk: Int, goal: Int) {
+        val add = PendingIntent.getBroadcast(this, 5, Intent(this, ActionReceiver::class.java).setAction(ActionReceiver.WATER),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = Notification.Builder(this, CH_ALERT)
+            .setSmallIcon(R.drawable.ic_stat).setColor(Ui.BLUE)
+            .setContentTitle("Suv ichish vaqti 💧")
+            .setContentText("Bugun $drunk / $goal stakan. Bir stakan suv iching.")
+            .setContentIntent(openApp())
+            .addAction(Notification.Action.Builder(null, "+1 stakan ichdim", add).build())
+            .setAutoCancel(true).build()
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(5, n)
     }
 
     private fun notifyUser(id: Int, title: String, text: String) {
@@ -271,7 +314,7 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
     private fun createChannels() {
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel(CH_BG, "Fon rejimi", NotificationManager.IMPORTANCE_LOW))
-        val ch = NotificationChannel(CH_ALERT, "O'tirib qolish eslatmasi", NotificationManager.IMPORTANCE_HIGH)
+        val ch = NotificationChannel(CH_ALERT, "Salomatlik eslatmalari", NotificationManager.IMPORTANCE_HIGH)
         ch.enableVibration(true)
         nm.createNotificationChannel(ch)
     }

@@ -47,6 +47,7 @@
             android:foregroundServiceType="location" />
 
         <receiver android:name=".InstallReceiver" android:exported="false" />
+        <receiver android:name=".ActionReceiver" android:exported="false" />
 
         <service
             android:name=".UpdateJob"
