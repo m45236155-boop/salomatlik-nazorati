@@ -1,3 +1,7 @@
+## v1.5.2
+
+- "+" (suv va boshqalar) bosilganda yoki sahifa o'zi yangilanganda ekran tepaga qochmaydi.
+
 ## v1.5.1
 
 - Yangilash tizim tomonidan bekor qilinsa (masalan, Play Protect), "Brauzerda" tugmasi chiqadi: APK brauzer orqali yuklanib, qo'lda o'rnatiladi.

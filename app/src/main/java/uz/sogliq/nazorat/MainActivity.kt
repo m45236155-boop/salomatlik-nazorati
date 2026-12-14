@@ -58,6 +58,7 @@ class MainActivity : Activity() {
     private var tab = 0
     private var dayOffset = 0
     private var showGuide = false
+    private var lastPageKey = ""
     private var map: MapView? = null
     private var myLoc: MyLocationNewOverlay? = null
     private val familyMaps = mutableListOf<MapView>()
@@ -160,6 +161,11 @@ class MainActivity : Activity() {
         val start = dayStart()
         if (tab != 2) { map?.onPause(); myLoc?.disableMyLocation(); myLoc = null; map = null }
         familyMaps.forEach { it.onPause() }; familyMaps.clear()
+        // aylantirish joyini saqlaymiz: "+" bosilganda yoki avtomatik yangilanganda sahifa tepaga qochmasin
+        val pageKey = "$tab/$showGuide/$dayOffset"
+        val oldY = (content.getChildAt(0) as? ScrollView)?.scrollY ?: 0
+        val keepY = pageKey == lastPageKey
+        lastPageKey = pageKey
         content.removeAllViews()
         when (tab) {
             0 -> content.addView(if (showGuide) guideView() else healthView(start))
@@ -168,6 +174,7 @@ class MainActivity : Activity() {
             3 -> content.addView(weekView())
             else -> content.addView(familyView())
         }
+        if (keepY && oldY > 0) (content.getChildAt(0) as? ScrollView)?.let { sv -> sv.post { sv.scrollTo(0, oldY) } }
         renderNav()
     }
 
