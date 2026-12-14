@@ -57,6 +57,7 @@ class MainActivity : Activity() {
     private var statusInset = 0
     private var tab = 0
     private var dayOffset = 0
+    private var showGuide = false
     private var map: MapView? = null
     private var myLoc: MyLocationNewOverlay? = null
     private val familyMaps = mutableListOf<MapView>()
@@ -148,6 +149,11 @@ class MainActivity : Activity() {
         render()
     }
 
+    @Deprecated("eski API")
+    override fun onBackPressed() {
+        if (showGuide) { showGuide = false; render() } else @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
     private fun dayStart() = Store.dayStart(System.currentTimeMillis()) + dayOffset * 86_400_000L
 
     private fun render() {
@@ -156,7 +162,7 @@ class MainActivity : Activity() {
         familyMaps.forEach { it.onPause() }; familyMaps.clear()
         content.removeAllViews()
         when (tab) {
-            0 -> content.addView(healthView(start))
+            0 -> content.addView(if (showGuide) guideView() else healthView(start))
             1 -> content.addView(phoneView(start))
             2 -> content.addView(mapView(start))
             3 -> content.addView(weekView())
@@ -176,7 +182,7 @@ class MainActivity : Activity() {
             val col = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
                 isClickable = true
-                setOnClickListener { if (tab != i) { tab = i; render(); if (i == 4) loadFamily() } }
+                setOnClickListener { if (tab != i || showGuide) { tab = i; showGuide = false; render(); if (i == 4) loadFamily() } }
             }
             val ic = ImageView(this).apply {
                 setImageResource(icon)
@@ -293,6 +299,23 @@ class MainActivity : Activity() {
         // JSST normalari: faol daqiqalar va suv
         body.addView(normsCard(pr, key), lp(b = dp(12)))
 
+        // uyqu va kasb yo'riqnomasi
+        body.addView(sleepCard(pr, start), lp(b = dp(12)))
+        val job = Guide.forProfession(pr?.profession ?: 10)
+        body.addView(card().apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = Ui.gradient(Ui.HEADERS[1], dp(22).toFloat())
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(text("Kasbim bo'yicha", 12f, Color.parseColor("#E6FFFFFF")))
+                addView(text(job.title, 17f, Color.WHITE, true))
+                addView(text("Qoidalar va 5 daqiqalik mashqlar", 12f, Color.parseColor("#D9FFFFFF")))
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(ImageView(context).apply { setImageResource(R.drawable.ic_right); imageTintList = ColorStateList.valueOf(Color.WHITE) },
+                LinearLayout.LayoutParams(dp(22), dp(22)))
+            setOnClickListener { showGuide = true; render() }
+        }, lp(b = dp(12)))
+
         // 20-20-20
         val eyeOn = p.getBoolean("eye_on", true)
         val eye = card().apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -333,6 +356,81 @@ class MainActivity : Activity() {
         body.addView(text("Versiya ${Updater.currentVersion(this)}", 11f, Ui.NAV_OFF).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0) })
 
         return page(header(Ui.HEADERS[0], greeting(), dayTitle(start), df.format(Date(start)), 62, hero = true), 44, body)
+    }
+
+    private fun sleepCard(pr: Health.Profile?, start: Long): View {
+        val c = card().apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        c.addView(iconBadge(R.drawable.ic_moon, Ui.PURPLE_D, Ui.TINT_PURPLE))
+        val n = Sleep.night(this, start)
+        c.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(6), 0)
+            addView(text(if (n != null) "Uyqu: ${Sleep.fmt(n.ms)}" else "Uyqu", 14.5f, Ui.TEXT, true))
+            addView(text(when {
+                n != null -> "${tf.format(Date(n.from))}–${tf.format(Date(n.to))} • me'yor ${Health.sleepNorm(pr)} (taxminiy)"
+                !UsageHelper.hasAccess(this@MainActivity) -> "\"Telefon\" tabida ruxsat bersangiz, uyqu taxminan hisoblanadi"
+                else -> "Me'yor: ${Health.sleepNorm(pr)}. Ma'lumot ertalab chiqadi"
+            }, 12f, Ui.MUTED))
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        return c
+    }
+
+    // ---------------- kasb yo'riqnomasi ----------------
+    private fun guideView(): View {
+        val pr = Health.profile(this)
+        val job = Guide.forProfession(pr?.profession ?: 10)
+        val p = Store.prefs(this)
+        val dk = Store.dayKey()
+        val body = column()
+
+        val rules = card()
+        rules.addView(text("Kunlik qoidalar", 15f, Ui.TEXT, true).apply { setPadding(0, 0, 0, dp(6)) })
+        job.rules.forEachIndexed { i, r ->
+            rules.addView(android.widget.CheckBox(this).apply {
+                text = r; textSize = 13.5f; setTextColor(Ui.TEXT)
+                buttonTintList = ColorStateList.valueOf(Ui.GREEN)
+                isChecked = p.getBoolean("rule_${i}_$dk", false)
+                setOnCheckedChangeListener { _, v -> p.edit().putBoolean("rule_${i}_$dk", v).apply() }
+            })
+        }
+        body.addView(rules, lp(b = dp(12)))
+
+        val ex = card()
+        ex.addView(text("5 daqiqalik mashq", 15f, Ui.TEXT, true).apply { setPadding(0, 0, 0, dp(4)) })
+        val colors = intArrayOf(Ui.GREEN, Ui.MAP_BLUE, Ui.PURPLE, Ui.ORANGE)
+        job.exercises.forEachIndexed { i, e ->
+            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(10), 0, dp(10)) }
+            row.addView(text("${i + 1}", 16f, Color.WHITE, true).apply { gravity = Gravity.CENTER; background = Ui.rounded(colors[i % 4], dp(12).toFloat()) },
+                LinearLayout.LayoutParams(dp(38), dp(38)))
+            row.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0)
+                addView(text(e.name, 14.5f, Ui.TEXT, true))
+                addView(text(e.how, 12f, Ui.MUTED).apply { setLineSpacing(0f, 1.1f) })
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(pill("▶ ${e.seconds} s", Ui.GREEN, Ui.TINT_GREEN).apply { setPadding(dp(10), dp(7), dp(10), dp(7)) })
+            row.setOnClickListener { exerciseTimer(e) }
+            ex.addView(row)
+            if (i < job.exercises.size - 1) ex.addView(View(this).apply { setBackgroundColor(Ui.LINE) }, lp(h = 1))
+        }
+        body.addView(ex, lp(b = dp(12)))
+        body.addView(text("← Orqaga", 15f, Ui.GREEN, true).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8)); setOnClickListener { showGuide = false; render() }
+        })
+        body.addView(hint("Og'riq bo'lsa, mashqni to'xtating va shifokorga murojaat qiling. Kasbni profilda o'zgartirish mumkin."))
+        return page(header(Ui.HEADERS[1], "Kasbim bo'yicha", job.title, job.risks, 40, dateNav = false), 22, body)
+    }
+
+    private fun exerciseTimer(e: Guide.Exercise) {
+        val tv = text("${e.seconds}", 44f, Ui.GREEN, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(4)) }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(4), dp(22), 0) }
+        box.addView(text(e.how, 14f, Ui.TEXT).apply { setLineSpacing(0f, 1.15f) })
+        box.addView(tv)
+        val d = android.app.AlertDialog.Builder(this).setTitle(e.name).setView(box).setNegativeButton("Yopish", null).create()
+        val timer = object : android.os.CountDownTimer(e.seconds * 1000L, 1000L) {
+            override fun onTick(ms: Long) { tv.text = "${(ms + 999) / 1000}" }
+            override fun onFinish() { tv.text = "Barakalla! ✅" }
+        }
+        d.setOnDismissListener { timer.cancel() }
+        d.show(); timer.start()
     }
 
     // ---------------- profil va TVI ----------------
@@ -767,6 +865,17 @@ class MainActivity : Activity() {
             addView(v, lp(t = dp(8)))
         }
 
+        val sm = Weekly.summary(this)
+        body.addView(card().apply {
+            addView(text("JSST normalari bo'yicha", 15f, Ui.TEXT, true).apply { setPadding(0, 0, 0, dp(6)) })
+            fun row(ok: Boolean, t: String) = addView(text((if (ok) "✅ " else "⬜ ") + t, 13.5f, Ui.TEXT).apply { setPadding(0, dp(4), 0, dp(4)) })
+            row(sm.activeMin >= sm.activeGoal, "Faol daqiqalar: ${sm.activeMin} / ${sm.activeGoal}")
+            row(sm.goalDays >= 5, "Qadam maqsadi: ${sm.goalDays} / 7 kun")
+            row(sm.avgWater >= sm.waterGoal * 0.8f, "Suv: o'rtacha ${"%.1f".format(sm.avgWater)} / ${sm.waterGoal} stakan")
+            sm.avgSleepMs?.let { row(it >= 7 * 3_600_000L, "Uyqu: o'rtacha ${Sleep.fmt(it)} (taxminiy)") }
+            row(sm.avgSitMin < 8 * 60, "O'tirish: o'rtacha ${sm.avgSitMin / 60} s ${sm.avgSitMin % 60} d kuniga")
+        }, lp(b = dp(12)))
+
         val steps = keys.map { p.getInt("steps_$it", 0).toFloat() }
         body.addView(chart(R.drawable.ic_steps, Ui.GREEN, Ui.TINT_GREEN, "Qadamlar", "o'rtacha ${steps.average().toInt()} kuniga",
             BarView(this, steps, labels, steps.map { if (it >= 1000) "%.1fk".format(it / 1000) else it.toInt().toString() }, Ui.TEAL, Ui.GREEN)), lp(b = dp(12)))
@@ -783,6 +892,9 @@ class MainActivity : Activity() {
             val scr = days.map { UsageHelper.query(this, it, it + 86_400_000L).apps.sumOf { a -> a.ms } / 3_600_000f }
             body.addView(chart(R.drawable.ic_screen, Ui.PURPLE, Ui.TINT_PURPLE, "Ekran vaqti", "o'rtacha ${"%.1f".format(scr.average())} soat",
                 BarView(this, scr, labels, scr.map { "%.1f".format(it) }, Ui.PURPLE, Ui.PURPLE_D)), lp(b = dp(12)))
+            val sl = days.map { (Sleep.night(this, it)?.ms ?: 0L) / 3_600_000f }
+            if (sl.any { it > 0f }) body.addView(chart(R.drawable.ic_moon, Ui.PURPLE_D, Ui.TINT_PURPLE, "Uyqu (taxminiy)", "soatlarda",
+                BarView(this, sl, labels, sl.map { if (it > 0f) "%.1f".format(it) else "–" }, Color.parseColor("#8E86E8"), Ui.PURPLE_D)), lp(b = dp(12)))
         } else body.addView(hint("Ekran vaqti grafigi uchun \"Telefon\" tabida ruxsat bering."))
 
         val avg = steps.average().toInt()

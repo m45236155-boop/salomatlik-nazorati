@@ -202,6 +202,10 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
         val cal = Calendar.getInstance()
         val hm = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
         val dk = Store.dayKey()
+        if (cal.get(Calendar.DAY_OF_WEEK) == Calendar.SUNDAY && hm >= 19 * 60 && !p.getBoolean("wrep_$dk", false)) {
+            p.edit().putBoolean("wrep_$dk", true).apply()
+            notifyUser(6, "Haftalik hisobot 📊", Weekly.text(this))
+        }
         if (hm >= 18 * 60 + 30 && !p.getBoolean("rep_$dk", false)) {
             p.edit().putBoolean("rep_$dk", true).apply()
             eveningReport(p, dk)

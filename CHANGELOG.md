@@ -1,3 +1,10 @@
+## v1.5 — Kasb, uyqu, haftalik hisobot
+
+- "Kasbim bo'yicha" sahifasi: 11 kasb uchun kunlik qoidalar (belgilab boriladi) va taymerli 5 daqiqalik mashqlar.
+- Uyqu (taxminiy): kechasi ekran eng uzoq o'chiq turgan vaqt, yoshga mos me'yor bilan.
+- "Hafta" sahifasida JSST normalari bo'yicha xulosa va uyqu grafigi.
+- Har yakshanba 19:00 da haftalik hisobot bildirishnomasi.
+
 ## v1.4 — Ko'p bolali oila
 
 - Ota-ona sahifasida hamma farzandlar bitta ro'yxatda: yoshi, qadam, ekran vaqti, ogohlantirishlar.
