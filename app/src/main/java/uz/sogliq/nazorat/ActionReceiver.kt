@@ -11,7 +11,7 @@ class ActionReceiver : BroadcastReceiver() {
         when (i.action) {
             WATER -> {
                 Health.addWater(c, 1)
-                (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(5)
+                (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(ReminderActivity.NID)
             }
         }
     }

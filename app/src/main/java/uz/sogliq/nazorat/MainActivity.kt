@@ -48,6 +48,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 class MainActivity : Activity() {
 
@@ -57,7 +58,10 @@ class MainActivity : Activity() {
     private var statusInset = 0
     private var tab = 0
     private var dayOffset = 0
-    private var showGuide = false
+    private var sub = ""                 // Salomatlik ichidagi sahifa: guide / work / weight
+    private var calMonth = 0              // Hafta: kalendar oyi (0 = joriy)
+    private var selDay = 0L               // Hafta: tanlangan kun
+    private var wRange = 90               // Vazn: necha kunlik grafik
     private var lastPageKey = ""
     private var map: MapView? = null
     private var myLoc: MyLocationNewOverlay? = null
@@ -152,7 +156,7 @@ class MainActivity : Activity() {
 
     @Deprecated("eski API")
     override fun onBackPressed() {
-        if (showGuide) { showGuide = false; render() } else @Suppress("DEPRECATION") super.onBackPressed()
+        if (sub.isNotEmpty()) { sub = ""; render() } else @Suppress("DEPRECATION") super.onBackPressed()
     }
 
     private fun dayStart() = Store.dayStart(System.currentTimeMillis()) + dayOffset * 86_400_000L
@@ -162,13 +166,13 @@ class MainActivity : Activity() {
         if (tab != 2) { map?.onPause(); myLoc?.disableMyLocation(); myLoc = null; map = null }
         familyMaps.forEach { it.onPause() }; familyMaps.clear()
         // aylantirish joyini saqlaymiz: "+" bosilganda yoki avtomatik yangilanganda sahifa tepaga qochmasin
-        val pageKey = "$tab/$showGuide/$dayOffset"
+        val pageKey = "$tab/$sub/$dayOffset/$calMonth"
         val oldY = (content.getChildAt(0) as? ScrollView)?.scrollY ?: 0
         val keepY = pageKey == lastPageKey
         lastPageKey = pageKey
         content.removeAllViews()
         when (tab) {
-            0 -> content.addView(if (showGuide) guideView() else healthView(start))
+            0 -> content.addView(when (sub) { "guide" -> guideView(); "work" -> workView(); "weight" -> weightView(); else -> healthView(start) })
             1 -> content.addView(phoneView(start))
             2 -> content.addView(mapView(start))
             3 -> content.addView(weekView())
@@ -189,7 +193,7 @@ class MainActivity : Activity() {
             val col = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
                 isClickable = true
-                setOnClickListener { if (tab != i || showGuide) { tab = i; showGuide = false; render(); if (i == 4) loadFamily() } }
+                setOnClickListener { if (tab != i || sub.isNotEmpty()) { tab = i; sub = ""; render(); if (i == 4) loadFamily() } }
             }
             val ic = ImageView(this).apply {
                 setImageResource(icon)
@@ -303,6 +307,19 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(6) })
         body.addView(grid, lp(b = dp(12)))
 
+        // ish jadvali
+        if (dayOffset == 0) body.addView(card().apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(iconBadge(R.drawable.ic_clock, Ui.GREEN, Ui.TINT_GREEN))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(6), 0)
+                addView(text("Ish jadvali va eslatmalar", 14.5f, Ui.TEXT, true))
+                addView(text(Schedule.summary(this@MainActivity) + if (Schedule.atWork(this@MainActivity)) " • hozir ishdasiz" else "", 12f, Ui.MUTED))
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(ImageView(context).apply { setImageResource(R.drawable.ic_right); imageTintList = ColorStateList.valueOf(Ui.NAV_OFF) }, LinearLayout.LayoutParams(dp(20), dp(20)))
+            setOnClickListener { sub = "work"; render() }
+        }, lp(b = dp(12)))
+
         // JSST normalari: faol daqiqalar va suv
         body.addView(normsCard(pr, key), lp(b = dp(12)))
 
@@ -320,7 +337,7 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(ImageView(context).apply { setImageResource(R.drawable.ic_right); imageTintList = ColorStateList.valueOf(Color.WHITE) },
                 LinearLayout.LayoutParams(dp(22), dp(22)))
-            setOnClickListener { showGuide = true; render() }
+            setOnClickListener { sub = "guide"; render() }
         }, lp(b = dp(12)))
 
         // 20-20-20
@@ -345,7 +362,7 @@ class MainActivity : Activity() {
         rem.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(6), 0)
             addView(text("Turish eslatmasi", 14.5f, Ui.TEXT, true))
-            addView(text("har $sit daqiqada • 8:00–20:00" + if (sit <= 30) " • JSST ✓" else "", 12f, Ui.MUTED))
+            addView(text("har $sit daqiqada" + if (sit <= 30) " • JSST ✓" else "", 12f, Ui.MUTED))
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         rem.addView(squareButton("−") { p.edit().putInt("sitMin", maxOf(15, sit - 5)).apply(); render() })
         rem.addView(squareButton("+") { p.edit().putInt("sitMin", minOf(120, sit + 5)).apply(); render() })
@@ -420,7 +437,7 @@ class MainActivity : Activity() {
         }
         body.addView(ex, lp(b = dp(12)))
         body.addView(text("← Orqaga", 15f, Ui.GREEN, true).apply {
-            gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8)); setOnClickListener { showGuide = false; render() }
+            gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8)); setOnClickListener { sub = ""; render() }
         })
         body.addView(hint("Og'riq bo'lsa, mashqni to'xtating va shifokorga murojaat qiling. Kasbni profilda o'zgartirish mumkin."))
         return page(header(Ui.HEADERS[1], "Kasbim bo'yicha", job.title, job.risks, 40, dateNav = false), 22, body)
@@ -438,6 +455,343 @@ class MainActivity : Activity() {
         }
         d.setOnDismissListener { timer.cancel() }
         d.show(); timer.start()
+    }
+
+    // ---------------- ish jadvali ----------------
+    private fun pickRange(title: String, cur: Schedule.Range?, done: (Schedule.Range) -> Unit) {
+        val st = cur?.from ?: 9 * 60
+        android.app.TimePickerDialog(this, { _, h1, m1 ->
+            val en = cur?.to ?: 18 * 60
+            android.app.TimePickerDialog(this, { _, h2, m2 ->
+                val r = Schedule.Range(h1 * 60 + m1, h2 * 60 + m2)
+                if (r.from == r.to) Toast.makeText(this, "Boshlanish va tugash bir xil bo'lmasin", Toast.LENGTH_SHORT).show() else done(r)
+            }, en / 60, en % 60, true).apply { setTitle("$title: tugash") }.show()
+        }, st / 60, st % 60, true).apply { setTitle("$title: boshlanish") }.show()
+    }
+
+    private fun switchRow(c: LinearLayout, title: String, subT: String, key: String, def: Boolean, onChange: ((Boolean) -> Unit)? = null) {
+        val p = Store.prefs(this)
+        c.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, dp(8))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(text(title, 14f, Ui.TEXT, true))
+                if (subT.isNotEmpty()) addView(text(subT, 12f, Ui.MUTED))
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(Switch(context).apply {
+                isChecked = p.getBoolean(key, def)
+                setOnCheckedChangeListener { _, v -> p.edit().putBoolean(key, v).apply(); onChange?.invoke(v) }
+            })
+        })
+    }
+
+    private fun workView(): View {
+        val body = column()
+        val cfg = Schedule.configured(this)
+        val today = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
+
+        if (!cfg) {
+            body.addView(card().apply {
+                addView(text("Ish vaqtingizni kiriting", 15f, Ui.TEXT, true))
+                addView(text("Eslatmalar (suv, turish, faollik) faqat ish va kun davomida chiqadi, kechasi bezovta qilmaydi.", 12.5f, Ui.MUTED).apply { setPadding(0, dp(4), 0, dp(10)); setLineSpacing(0f, 1.15f) })
+                addView(primaryButton("Du–Ju, 9:00–18:00 bilan boshlash") {
+                    Schedule.DAYS.forEachIndexed { i, d -> Schedule.setDay(this@MainActivity, d, if (i < 5) Schedule.Range(540, 1080) else null) }
+                    render()
+                })
+            }, lp(b = dp(12)))
+        }
+
+        // kunlar
+        val days = card()
+        days.addView(text("Ish kunlari", 15f, Ui.TEXT, true).apply { setPadding(0, 0, 0, dp(8)) })
+        val row = LinearLayout(this)
+        Schedule.DAYS.forEachIndexed { i, d ->
+            val r = Schedule.day(this, d)
+            val on = r != null
+            row.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                background = Ui.rounded(if (on) Ui.TINT_GREEN else Ui.LINE, dp(12).toFloat())
+                if (d == today) foreground = android.graphics.drawable.GradientDrawable().apply { setStroke(dp(2), Ui.GREEN); cornerRadius = dp(12).toFloat() }
+                setPadding(0, dp(8), 0, dp(8))
+                addView(text(Schedule.SHORT[i], 12.5f, if (on) Color.parseColor("#0B8A66") else Ui.MUTED, true))
+                addView(text(r?.let { "${it.from / 60}–${it.to / 60}" } ?: "dam", 10f, if (on) Color.parseColor("#0B8A66") else Ui.MUTED))
+                setOnClickListener {
+                    android.app.AlertDialog.Builder(this@MainActivity).setTitle(Schedule.SHORT[i] + ": " + (r?.text() ?: "dam olish"))
+                        .setItems(arrayOf("Ish vaqtini o'zgartirish", "Dam olish kuni", "Shu vaqtni Du–Ju ga qo'llash")) { _, w ->
+                            when (w) {
+                                0 -> pickRange(Schedule.SHORT[i], r) { Schedule.setDay(this@MainActivity, d, it); render() }
+                                1 -> { Schedule.setDay(this@MainActivity, d, null); render() }
+                                2 -> { if (r != null) Schedule.DAYS.take(5).forEach { Schedule.setDay(this@MainActivity, it, r) }; render() }
+                            }
+                        }.show()
+                }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+        }
+        days.addView(row)
+        days.addView(text("Kunni bosib vaqtni o'zgartiring. Tungi smena: tugashni boshlanishdan oldin tanlang (masalan 20:00 → 08:00).", 12f, Ui.MUTED).apply { setPadding(0, dp(10), 0, 0); setLineSpacing(0f, 1.15f) })
+        body.addView(days, lp(b = dp(12)))
+
+        // tushlik
+        val l = Schedule.lunch(this)
+        body.addView(card().apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(text("🍽  Tushlik (eslatmalar to'xtaydi)", 14f, Ui.TEXT), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(text(l?.text() ?: "yo'q", 14f, Ui.GREEN, true))
+            setOnClickListener {
+                android.app.AlertDialog.Builder(this@MainActivity).setTitle("Tushlik")
+                    .setItems(arrayOf("Vaqtni o'zgartirish", "Tushlik yo'q")) { _, w ->
+                        if (w == 0) pickRange("Tushlik", l) { Schedule.setLunch(this@MainActivity, it); render() }
+                        else { Schedule.setLunch(this@MainActivity, null); render() }
+                    }.show()
+            }
+        }, lp(b = dp(12)))
+
+        // bugun kech qolaman
+        val t = Schedule.today(this)
+        val base = Schedule.day(this, today)
+        if (base != null && !base.overnight) {
+            val late = card().apply { background = Ui.rounded(Color.parseColor("#FFF7E6"), dp(22).toFloat()) }
+            late.addView(text("Bugun kech qolaman", 15f, Ui.TEXT, true))
+            late.addView(text(if (t != null && t.to != base.to) "Bugun ish ${Schedule.hm(t.to)} gacha — eslatmalar ham shu vaqtgacha" else "Ish odatdagidek ${Schedule.hm(base.to)} da tugaydi", 12.5f, Ui.MUTED).apply { setPadding(0, dp(4), 0, dp(10)) })
+            late.addView(LinearLayout(this).apply {
+                fun chip(label: String, col: Int, f: () -> Unit) = addView(pill(label, Color.WHITE, col).apply {
+                    setPadding(dp(12), dp(7), dp(12), dp(7)); setOnClickListener { f(); render() }
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
+                chip("+1 soat", Ui.AMBER) { Schedule.setLate(this@MainActivity, minOf(base.to + 60, 1439)) }
+                chip("+2 soat", Ui.AMBER) { Schedule.setLate(this@MainActivity, minOf(base.to + 120, 1439)) }
+                chip("Boshqa…", Ui.ORANGE) {
+                    android.app.TimePickerDialog(this@MainActivity, { _, h, m -> Schedule.setLate(this@MainActivity, h * 60 + m); render() },
+                        (base.to / 60 + 3).coerceAtMost(23), 0, true).show()
+                }
+                if (t != null && t.to != base.to) chip("Bekor", Ui.NAV_OFF) { Schedule.setLate(this@MainActivity, null) }
+            })
+            body.addView(late, lp(b = dp(12)))
+        }
+
+        // eslatmalar
+        val rem = card()
+        rem.addView(text("Eslatmalar", 15f, Ui.TEXT, true).apply { setPadding(0, 0, 0, dp(2)) })
+        switchRow(rem, "To'liq ekran eslatma", "Suv, ko'p o'tirish va kam faollik butun ekranga chiqadi", "strong_on", true) { render() }
+        if (Reminders.strongEnabled(this) && !Settings.canDrawOverlays(this)) {
+            rem.addView(pill("Ruxsat bering: \"Boshqa ilovalar ustidan ko'rsatish\"", Color.WHITE, Ui.ORANGE).apply {
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                setOnClickListener { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
+            }, lp(LinearLayout.LayoutParams.WRAP_CONTENT, b = dp(6)))
+        }
+        switchRow(rem, "Suv eslatmasi", "Me'yordan orqada qolsangiz, ~1,5 soatda bir", "water_on", true)
+        switchRow(rem, "Kam faollik eslatmasi", "Kunning 60% i o'tib, faollik yarmidan kam bo'lsa", "active_on", true)
+        switchRow(rem, "Dam olish kunlari ham eslatsin", "9:00–21:00", "ws_weekend", true)
+        body.addView(rem, lp(b = dp(12)))
+
+        if (!Store.prefs(this).getBoolean("on", false))
+            body.addView(hint("⚠️ Eslatmalar ishlashi uchun Salomatlik sahifasida kuzatuv yoqilgan bo'lishi kerak."))
+        body.addView(text("← Orqaga", 15f, Ui.GREEN, true).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8)); setOnClickListener { sub = ""; render() }
+        })
+        val title = if (!cfg) "Kiritilmagan" else t?.let { "Bugun ${it.text()}" } ?: "Bugun dam olish"
+        return page(header(Ui.HEADERS[0], "Ish jadvali", title, "Eslatmalar ish vaqtiga moslashadi", 40, dateNav = false), 22, body)
+    }
+
+    // ---------------- vazn dinamikasi ----------------
+    private fun weightView(): View {
+        val pr = Health.profile(this)
+        val body = column()
+        val now = System.currentTimeMillis()
+        val all = Health.weights(this)
+        val from = now - wRange * 86_400_000L
+        val pts = all.filter { it.first >= from }
+        val goal = Health.goalWeight(this)
+        val normal = pr?.takeIf { !it.isChild }?.let { Health.normalWeight(it) }?.let { it.first.toFloat() to it.second.toFloat() }
+
+        val chart = card()
+        chart.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(text("Grafik", 15f, Ui.TEXT, true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            listOf(30 to "1 oy", 90 to "3 oy", 365 to "1 yil").forEach { (d, l) ->
+                addView(pill(l, if (wRange == d) Color.WHITE else Ui.PURPLE_D, if (wRange == d) Ui.PURPLE_D else Ui.TINT_PURPLE).apply {
+                    setOnClickListener { wRange = d; render() }
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(5) })
+            }
+        })
+        if (pts.isEmpty()) chart.addView(text("Bu davrda vazn kiritilmagan. Haftada 1–2 marta, ertalab nonushtadan oldin o'lchash tavsiya etiladi.", 13f, Ui.MUTED).apply { setPadding(0, dp(12), 0, dp(6)) })
+        else chart.addView(WeightChart(this, pts, from, now, normal, goal), lp(t = dp(8)))
+        if (normal != null) chart.addView(text("Yashil yo'lak — me'yoriy vazn ${normal.first.toInt()}–${normal.second.toInt()} kg (TVI 18,5–24,9)", 11.5f, Ui.MUTED).apply { setPadding(0, dp(6), 0, 0) })
+        body.addView(chart, lp(b = dp(12)))
+
+        // ko'rsatkichlar
+        if (pts.size >= 2) {
+            val first = pts.first().second; val last = pts.last().second; val diff = last - first
+            val st = card(); val row = LinearLayout(this)
+            fun stat(v: String, l: String, col: Int = Ui.TEXT) = row.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                background = Ui.rounded(Ui.BG, dp(14).toFloat()); setPadding(dp(4), dp(10), dp(4), dp(10))
+                addView(text(v, 16f, col, true)); addView(text(l, 10.5f, Ui.MUTED))
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
+            stat(fmtKg(first), "boshida")
+            stat((if (diff > 0) "+" else "") + "%.1f".format(diff), "kg", if (diff > 0.05f) Ui.RED else Ui.GREEN)
+            if (pr != null && !pr.isChild) {
+                val m = pr.heightCm / 100f
+                stat("%.1f→%.1f".format(first / (m * m), last / (m * m)), "TVI")
+            } else stat(fmtKg(last), "hozir")
+            st.addView(row)
+            Health.weeklyRate(pts)?.let { r ->
+                val msg = when {
+                    r < -1f -> "⚠️ Haftasiga ${"%.1f".format(-r)} kg kamaymoqda — bu juda tez. Xavfsiz sur'at haftasiga 0,5–1 kg. Shifokor bilan maslahatlashing."
+                    r < -0.1f -> "▼ Haftasiga ${"%.1f".format(-r)} kg kamaymoqda — xavfsiz sur'at."
+                    r > 0.5f -> "▲ Haftasiga ${"%.1f".format(r)} kg ko'paymoqda. Ovqatlanish va faollikka e'tibor bering."
+                    r > 0.1f -> "▲ Haftasiga ${"%.1f".format(r)} kg ko'paymoqda."
+                    else -> "● Vazn barqaror."
+                }
+                st.addView(text(msg, 12.5f, if (r < -1f || r > 0.5f) Ui.RED else Ui.MUTED).apply { setPadding(dp(4), dp(10), 0, 0); setLineSpacing(0f, 1.15f) })
+            }
+            if (goal != null) {
+                val left = last - goal
+                st.addView(text(if (Math.abs(left) < 0.3f) "🎯 Maqsadga yetdingiz!" else "🎯 Maqsadgacha ${"%.1f".format(Math.abs(left))} kg ${if (left > 0) "kamaytirish" else "qo'shish"} kerak", 12.5f, Ui.TEXT, true).apply { setPadding(dp(4), dp(8), 0, 0) })
+            }
+            body.addView(st, lp(b = dp(12)))
+        }
+
+        // ro'yxat
+        if (all.isNotEmpty()) {
+            val list = card()
+            list.addView(text("Yozuvlar", 15f, Ui.TEXT, true).apply { setPadding(0, 0, 0, dp(4)) })
+            val dfw = SimpleDateFormat("d-MMM, HH:mm", Locale("uz"))
+            val rev = all.reversed()
+            rev.take(20).forEachIndexed { i, (t, v) ->
+                val prev = rev.getOrNull(i + 1)?.second
+                list.addView(LinearLayout(this).apply {
+                    gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(9), 0, dp(9))
+                    addView(text(dfw.format(Date(t)), 13.5f, Ui.MUTED), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(text("${fmtKg(v)} kg", 14f, Ui.TEXT, true))
+                    if (prev != null && Math.abs(v - prev) >= 0.05f) addView(text((if (v > prev) "  ▲" else "  ▼") + "%.1f".format(Math.abs(v - prev)), 13f, if (v > prev) Ui.RED else Ui.GREEN, true))
+                    setOnLongClickListener {
+                        android.app.AlertDialog.Builder(this@MainActivity).setMessage("${fmtKg(v)} kg yozuvi o'chirilsinmi?")
+                            .setPositiveButton("O'chirish") { _, _ -> Health.deleteWeight(this@MainActivity, t); render() }
+                            .setNegativeButton("Yo'q", null).show(); true
+                    }
+                })
+                if (i < minOf(rev.size, 20) - 1) list.addView(View(this).apply { setBackgroundColor(Ui.LINE) }, lp(h = 1))
+            }
+            list.addView(text("Yozuvni o'chirish uchun ustiga bosib turing", 11f, Ui.NAV_OFF).apply { setPadding(0, dp(6), 0, 0) })
+            body.addView(list, lp(b = dp(12)))
+        }
+
+        if (pr != null) body.addView(primaryButton("Vaznni kiritish", intArrayOf(Ui.PURPLE_D, Ui.PURPLE)) { weightDialog(pr) }, lp(b = dp(10)))
+        body.addView(text(if (goal != null) "Maqsad vazn: ${fmtKg(goal)} kg (o'zgartirish)" else "Maqsad vaznni belgilash", 14f, Ui.PURPLE_D, true).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(6))
+            setOnClickListener {
+                val f = numField("Maqsad vazn, kg", goal?.let { fmtKg(it) } ?: "", true)
+                android.app.AlertDialog.Builder(this@MainActivity).setTitle("Maqsad vazn")
+                    .setView(FrameLayout(this@MainActivity).apply { setPadding(dp(22), dp(8), dp(22), 0); addView(f) })
+                    .setPositiveButton("Saqlash") { _, _ -> Health.setGoalWeight(this@MainActivity, f.text.toString().replace(',', '.').toFloatOrNull()?.takeIf { it in 8f..300f }); render() }
+                    .setNeutralButton("Olib tashlash") { _, _ -> Health.setGoalWeight(this@MainActivity, null); render() }
+                    .setNegativeButton("Bekor", null).show()
+            }
+        })
+        body.addView(text("← Orqaga", 15f, Ui.GREEN, true).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8)); setOnClickListener { sub = ""; render() }
+        })
+        val last = all.lastOrNull()
+        val d = if (pts.size >= 2) pts.last().second - pts.first().second else 0f
+        val subT = if (pts.size >= 2) "${if (d > 0) "▲ +" else "▼ "}${"%.1f".format(Math.abs(d))} kg • ${when (wRange) { 30 -> "1 oyda"; 90 -> "3 oyda"; else -> "1 yilda" }}" else "Vaznni muntazam kiriting"
+        return page(header(Ui.HEADERS[1], "Vazn dinamikasi", last?.let { "${fmtKg(it.second)} kg" } ?: "—", subT, 40, dateNav = false), 22, body)
+    }
+
+    // ---------------- kalendar ----------------
+    private fun calendarCard(): View {
+        val p = Store.prefs(this)
+        val goal = p.getInt("goal", 10_000)
+        val today = Store.dayStart(System.currentTimeMillis())
+        val cal = Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH, 1); add(Calendar.MONTH, calMonth) }
+        val monthName = SimpleDateFormat("LLLL yyyy", Locale("uz")).format(cal.time).replaceFirstChar { it.uppercase() }
+        val c = card()
+        c.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(squareButton("‹") { calMonth--; render() }.apply { layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)) })
+            addView(text(monthName, 15f, Ui.TEXT, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(squareButton("›") { if (calMonth < 0) { calMonth++; render() } }.apply {
+                alpha = if (calMonth < 0) 1f else 0.4f; layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)) })
+        })
+        val head = LinearLayout(this).apply { setPadding(0, dp(10), 0, dp(4)) }
+        Schedule.SHORT.forEach { head.addView(text(it, 11f, Ui.NAV_OFF).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) }
+        c.addView(head)
+        val lead = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7          // dushanbadan boshlab
+        val n = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+        val first = Store.dayStart(cal.timeInMillis)
+        var good = 0; var counted = 0
+        var row: LinearLayout? = null
+        for (cell in 0 until ((lead + n + 6) / 7) * 7) {
+            if (cell % 7 == 0) { row = LinearLayout(this); c.addView(row) }
+            val dnum = cell - lead + 1
+            val v: View = if (dnum in 1..n) {
+                val ds = Store.dayStart(first + (dnum - 1) * 86_400_000L + 3_600_000L)
+                val key = Store.dayKey(ds + 1000)
+                val steps = p.getInt("steps_$key", 0)
+                val future = ds > today
+                val dot = when {
+                    future || (steps == 0 && !p.contains("steps_$key")) -> Color.TRANSPARENT
+                    steps >= goal -> Ui.GREEN
+                    steps >= goal / 2 -> Ui.AMBER
+                    else -> Ui.RED
+                }
+                if (!future && dot != Color.TRANSPARENT) { counted++; if (steps >= goal) good++ }
+                val sel = ds == (if (selDay == 0L) today else selDay)
+                LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                    setPadding(0, dp(6), 0, dp(6))
+                    if (sel) background = Ui.rounded(Ui.TINT_GREEN, dp(10).toFloat())
+                    if (ds == today) foreground = android.graphics.drawable.GradientDrawable().apply { setStroke(dp(2), Ui.ORANGE); cornerRadius = dp(10).toFloat() }
+                    addView(text("$dnum", 13f, if (future) Color.parseColor("#C5D2CF") else Ui.TEXT, sel).apply { gravity = Gravity.CENTER })
+                    addView(View(context).apply { background = Ui.rounded(dot, dp(3).toFloat()) }, LinearLayout.LayoutParams(dp(6), dp(6)).apply { topMargin = dp(3) })
+                    if (!future) setOnClickListener { selDay = ds; render() }
+                }
+            } else View(this)
+            row!!.addView(v, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(1), dp(1), dp(1), dp(1)) })
+        }
+        c.addView(text("🟢 maqsad bajarildi   🟡 yarmi   🔴 kam  •  $good / $counted kun", 11.5f, Ui.MUTED).apply { setPadding(dp(2), dp(8), 0, 0) })
+        return c
+    }
+
+    private fun dayDetailCard(ds: Long): View {
+        val p = Store.prefs(this)
+        val key = Store.dayKey(ds + 1000)
+        val c = card()
+        c.addView(text(SimpleDateFormat("d-MMMM, EEEE", Locale("uz")).format(Date(ds)), 15f, Ui.TEXT, true).apply { setPadding(0, 0, 0, dp(8)) })
+        fun grid(vararg items: Pair<String, String>) = c.addView(LinearLayout(this).apply {
+            items.forEach { (v, l) ->
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                    background = Ui.rounded(Ui.BG, dp(14).toFloat()); setPadding(dp(4), dp(10), dp(4), dp(10))
+                    addView(text(v, 15f, Ui.TEXT, true)); addView(text(l, 10.5f, Ui.MUTED))
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
+            }
+        })
+        val wg = Health.waterGlasses(Health.profile(this))
+        grid("%,d".format(p.getInt("steps_$key", 0)).replace(',', ' ') to "qadam",
+            "${p.getInt("active_$key", 0)} d" to "faol",
+            "${p.getInt("water_$key", 0)}/$wg" to "suv")
+        val sl = Sleep.night(this, ds)
+        val wt = Health.weights(this).lastOrNull { it.first < ds + 86_400_000L && it.first >= ds - 3 * 86_400_000L }
+        grid((sl?.let { Sleep.fmt(it.ms) } ?: "–") to "uyqu",
+            short(p.getInt("sit_$key", 0) * 60_000L) to "o'tirish",
+            (wt?.let { fmtKg(it.second) } ?: "–") to "kg")
+        val extra = mutableListOf<String>()
+        val cal = Calendar.getInstance().apply { timeInMillis = ds }
+        Schedule.day(this, cal.get(Calendar.DAY_OF_WEEK))?.let { r ->
+            val late = p.getInt("ws_late_$key", -1)
+            extra.add("Ish: " + if (late > r.to) "${Schedule.hm(r.from)}–${Schedule.hm(late)} (kech qolgan)" else r.text())
+        }
+        if (UsageHelper.hasAccess(this)) extra.add("Ekran " + short(UsageHelper.query(this, ds, ds + 86_400_000L).apps.sumOf { it.ms }))
+        extra.add("Yurgan ${"%.1f".format(Store.walkedKm(this, ds))} km")
+        c.addView(text(extra.joinToString(" • "), 12.5f, Ui.MUTED).apply { setPadding(dp(3), dp(8), 0, 0) })
+        c.addView(text("Shu kunni batafsil ochish →", 13.5f, Ui.GREEN, true).apply {
+            setPadding(dp(3), dp(10), 0, 0)
+            setOnClickListener {
+                dayOffset = ((ds - Store.dayStart(System.currentTimeMillis())) / 86_400_000.0).roundToInt()
+                tab = 0; sub = ""; render()
+            }
+        })
+        return c
     }
 
     // ---------------- profil va TVI ----------------
@@ -483,13 +837,18 @@ class MainActivity : Activity() {
         val w = Health.weights(this)
         if (w.size >= 2) {
             val diff = w.last().second - w.first().second
-            c.addView(text("Vazn tarixi • ${if (diff <= 0) "" else "+"}${fmtKg(diff)} kg", 13f, Ui.TEXT, true).apply { setPadding(0, dp(12), 0, 0) })
-            c.addView(LineView(this, w.map { it.second }), lp(h = dp(56)))
+            c.addView(text("Vazn dinamikasi • ${if (diff > 0) "▲ +" else "▼ "}${fmtKg(Math.abs(diff))} kg", 13f, Ui.TEXT, true).apply { setPadding(0, dp(12), 0, 0) })
+            c.addView(LineView(this, w.takeLast(30).map { it.second }), lp(h = dp(56)))
         }
-        c.addView(pill("Vaznni kiritish", Ui.GREEN, Ui.TINT_GREEN).apply {
-            gravity = Gravity.CENTER; setPadding(dp(14), dp(9), dp(14), dp(9))
-            setOnClickListener { weightDialog(pr) }
-        }, lp(t = dp(12)))
+        c.addView(LinearLayout(this).apply {
+            setPadding(0, dp(12), 0, 0)
+            addView(pill("Vaznni kiritish", Ui.GREEN, Ui.TINT_GREEN).apply {
+                gravity = Gravity.CENTER; setPadding(dp(10), dp(9), dp(10), dp(9)); setOnClickListener { weightDialog(pr) }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
+            addView(pill("Vazn dinamikasi →", Ui.PURPLE_D, Ui.TINT_PURPLE).apply {
+                gravity = Gravity.CENTER; setPadding(dp(10), dp(9), dp(10), dp(9)); setOnClickListener { sub = "weight"; render() }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(6) })
+        })
         return c
     }
 
@@ -881,6 +1240,9 @@ class MainActivity : Activity() {
             })
             addView(v, lp(t = dp(8)))
         }
+
+        body.addView(calendarCard(), lp(b = dp(12)))
+        body.addView(dayDetailCard(if (selDay == 0L) today else selDay), lp(b = dp(12)))
 
         val sm = Weekly.summary(this)
         body.addView(card().apply {

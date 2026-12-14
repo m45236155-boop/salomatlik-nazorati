@@ -130,7 +130,24 @@ object Health {
         val now = System.currentTimeMillis()
         val list = weights(c).filter { now - it.first > 12 * 3_600_000L || it.first > now }.toMutableList()
         list.add(now to kg)
-        p.edit().putString("wlog", list.takeLast(60).joinToString(";") { "${it.first}:${it.second}" }).apply()
+        p.edit().putString("wlog", list.takeLast(400).joinToString(";") { "${it.first}:${it.second}" }).apply()
+    }
+
+    fun deleteWeight(c: Context, t: Long) {
+        val list = weights(c).filter { it.first != t }
+        Store.prefs(c).edit().putString("wlog", list.joinToString(";") { "${it.first}:${it.second}" }).apply()
+    }
+
+    fun goalWeight(c: Context): Float? = Store.prefs(c).getFloat("pr_goal_w", 0f).takeIf { it > 0f }
+    fun setGoalWeight(c: Context, v: Float?) = Store.prefs(c).edit().putFloat("pr_goal_w", v ?: 0f).apply()
+
+    /** Haftalik o'zgarish sur'ati (kg/hafta), chiziqli regressiya bo'yicha. */
+    fun weeklyRate(pts: List<Pair<Long, Float>>): Float? {
+        if (pts.size < 2 || pts.last().first - pts.first().first < 5 * 86_400_000L) return null
+        val xs = pts.map { (it.first - pts[0].first) / (7 * 86_400_000.0) }; val ys = pts.map { it.second.toDouble() }
+        val mx = xs.average(); val my = ys.average()
+        val num = xs.indices.sumOf { (xs[it] - mx) * (ys[it] - my) }; val den = xs.sumOf { (it - mx) * (it - mx) }
+        return if (den == 0.0) null else (num / den).toFloat()
     }
 
     fun weights(c: Context): List<Pair<Long, Float>> =

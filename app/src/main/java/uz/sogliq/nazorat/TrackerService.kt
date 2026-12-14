@@ -130,6 +130,10 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
             lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 20_000L, 0f, this)
             lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 60_000L, 0f, this)
         } catch (e: Exception) { /* ruxsat yo'q yoki provayder mavjud emas */ }
+        if (!unlockReg) {
+            registerReceiver(unlock, android.content.IntentFilter(Intent.ACTION_USER_PRESENT))
+            unlockReg = true
+        }
         handler.removeCallbacks(tick)
         handler.postDelayed(tick, 60_000)
         handler.removeCallbacks(guard)
@@ -137,7 +141,13 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
         return START_STICKY
     }
 
+    private var unlockReg = false
+    private val unlock = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) { Reminders.onUnlock(c) }
+    }
+
     override fun onDestroy() {
+        if (unlockReg) { try { unregisterReceiver(unlock) } catch (e: Exception) { }; unlockReg = false }
         handler.removeCallbacks(tick)
         handler.removeCallbacks(guard)
         sm.unregisterListener(this)
@@ -231,44 +241,46 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
             notifyUser(4, "Ko'zlarga dam bering 👀", "20 soniya davomida 6 metr (20 fut) uzoqlikdagi narsaga qarang. Ko'zni bir necha marta yumib-oching.")
         }
 
-        // suv eslatmasi: 9:00–21:00, ~1,5 soatda bir, me'yor bajarilmagan bo'lsa
-        if (p.getBoolean("water_on", true) && hour in 9..20 && hm % 15 == 0) {
-            val pr = Health.profile(this)
+        // ---- eslatmalar ish jadvaliga moslashgan (Schedule) ----
+        val remind = Schedule.remindNow(this, now)
+        val pr = Health.profile(this)
+
+        // suv: ~1,5 soatda bir, me'yor sur'atidan orqada qolsa; "keyinroq" bosilgan bo'lsa — o'sha vaqtda
+        if (p.getBoolean("water_on", true) && remind) {
             val goal = Health.waterGlasses(pr)
             val drunk = Health.water(this)
-            val dayFrac = ((hm - 9 * 60) / (12 * 60f)).coerceIn(0f, 1f)
+            val snoozeAt = p.getLong("snooze_water", 0L)
             val last = p.getLong("water_last", 0L).coerceAtLeast(p.getLong("water_rem", 0L))
-            if (drunk < goal && drunk < goal * dayFrac + 1 && now - last >= 90 * 60_000L) {
-                p.edit().putLong("water_rem", now).apply()
-                waterReminder(drunk, goal)
+            val behind = drunk < goal && drunk < goal * Schedule.progress(this, now) + 1
+            if (!behind && snoozeAt in 1..now) p.edit().remove("snooze_water").apply()
+            val snoozeDue = snoozeAt in 1..now
+            if (behind && ((snoozeDue) || (snoozeAt <= now && now - last >= 90 * 60_000L))) {
+                p.edit().putLong("water_rem", now).remove("snooze_water").apply()
+                Reminders.fire(this, ReminderActivity.WATER, 0,
+                    if (drunk == 0) "Bugun hali suv ichmadingiz! 💧" else "Suv ichish vaqti 💧", "Bugun $drunk / $goal stakan. Bir stakan suv iching.")
             }
         }
 
-        val working = hour in 8..19
-        if (working && idle >= sitMin && now - lastRemind >= 10 * 60_000L) {
-            lastRemind = now
-            val n = Notification.Builder(this, CH_ALERT)
-                .setSmallIcon(R.drawable.ic_stat).setColor(Ui.ORANGE)
-                .setContentTitle("Turing va yuring!")
-                .setContentText("$idle daqiqadan beri o'tiribsiz. 3-5 daqiqa yuring, cho'zilib oling.")
-                .setContentIntent(openApp())
-                .setAutoCancel(true)
-                .build()
-            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(2, n)
+        // kam faollik: kunning 60% i o'tib, faol daqiqalar maqsadning yarmidan kam bo'lsa (kuniga 1 marta + "keyinroq")
+        if (remind && p.getBoolean("active_on", true)) {
+            val goal = Health.activeGoal(pr)
+            val act = p.getInt("active_$dk", 0)
+            val snoozeAt = p.getLong("snooze_active", 0L)
+            val due = (!p.getBoolean("act_rem_$dk", false) && snoozeAt <= now) || snoozeAt in 1..now
+            if (Schedule.progress(this, now) >= 0.6f && act < goal / 2 && due && idle >= 10) {
+                p.edit().putBoolean("act_rem_$dk", true).remove("snooze_active").apply()
+                Reminders.fire(this, ReminderActivity.ACTIVE, 0, "Bugun faollik kam 🚶", "Faol daqiqalar: $act / $goal. 10 daqiqa tez yuring.")
+            }
         }
-    }
 
-    private fun waterReminder(drunk: Int, goal: Int) {
-        val add = PendingIntent.getBroadcast(this, 5, Intent(this, ActionReceiver::class.java).setAction(ActionReceiver.WATER),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val n = Notification.Builder(this, CH_ALERT)
-            .setSmallIcon(R.drawable.ic_stat).setColor(Ui.BLUE)
-            .setContentTitle("Suv ichish vaqti 💧")
-            .setContentText("Bugun $drunk / $goal stakan. Bir stakan suv iching.")
-            .setContentIntent(openApp())
-            .addAction(Notification.Action.Builder(null, "+1 stakan ichdim", add).build())
-            .setAutoCancel(true).build()
-        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(5, n)
+        // ko'p o'tirish
+        val idleReal = (now - maxOf(lastMove, p.getLong("moved_at", 0L))) / 60_000
+        if (remind && idleReal >= sitMin && now - lastRemind >= 10 * 60_000L && p.getLong("snooze_sit", 0L) <= now) {
+            lastRemind = now
+            Reminders.fire(this, ReminderActivity.SIT, idleReal.toInt(), "Ko'p o'tirdingiz! 🪑",
+                "$idleReal daqiqadan beri harakatsizsiz. 1–3 daqiqa turing va cho'ziling.",
+                strong = now - p.getLong("sit_popup", 0L) >= 30 * 60_000L)
+        }
     }
 
     private fun notifyUser(id: Int, title: String, text: String) {

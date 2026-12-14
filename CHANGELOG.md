@@ -1,3 +1,12 @@
+## v1.6 — Ish jadvali, kalendar, kuchli eslatmalar
+
+- Ish jadvali: har kun uchun boshlanish/tugash, tushlik, tungi smena, "Bugun kech qolaman" (+1/+2 soat yoki istalgan vaqt).
+- Eslatmalar ish jadvaliga moslashadi: kechasi va tushlikda bezovta qilmaydi, kech qolsangiz shu vaqtgacha davom etadi.
+- To'liq ekran eslatmalar: suv ichilmasa, ko'p o'tirilsa, faollik kam bo'lsa. "Ichdim", "1 daqiqalik mashq", "Keyinroq" tugmalari.
+- Ekran o'chiq bo'lsa, eslatma telefon qulfi ochilganda to'liq ekranda chiqadi.
+- "Hafta" sahifasida kalendar: har kun rangli belgi, kunni bosganda qadam, faollik, suv, uyqu, o'tirish, vazn, ish vaqti.
+- Vazn dinamikasi: 1 oy / 3 oy / 1 yil grafigi, me'yor yo'lagi, maqsad vazn, haftalik sur'at (juda tez kamaysa ogohlantiradi), yozuvlar ro'yxati.
+
 ## v1.5.2
 
 - "+" (suv va boshqalar) bosilganda yoki sahifa o'zi yangilanganda ekran tepaga qochmaydi.
