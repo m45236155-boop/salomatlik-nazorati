@@ -1,3 +1,7 @@
+## v1.5.1
+
+- Yangilash tizim tomonidan bekor qilinsa (masalan, Play Protect), "Brauzerda" tugmasi chiqadi: APK brauzer orqali yuklanib, qo'lda o'rnatiladi.
+
 ## v1.5 — Kasb, uyqu, haftalik hisobot
 
 - "Kasbim bo'yicha" sahifasi: 11 kasb uchun kunlik qoidalar (belgilab boriladi) va taymerli 5 daqiqalik mashqlar.

@@ -584,6 +584,16 @@ class MainActivity : Activity() {
             addView(text("Yangi versiya: ${rel.version}", 14.5f, Ui.TEXT, true))
             addView(text(Updater.status ?: "Yangilash bir necha soniya oladi", 12f, Ui.MUTED))
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (Updater.failed) {
+            c.addView(pill("Brauzerda", Color.WHITE, Ui.GREEN).apply {
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                setOnClickListener {
+                    Toast.makeText(this@MainActivity, "APK yuklanadi. Uni oching, Play Protect so'rasa \"Baribir o'rnatish\" ni bosing", Toast.LENGTH_LONG).show()
+                    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(rel.apkUrl))) } catch (e: Exception) { }
+                }
+            })
+            return c
+        }
         c.addView(pill(if (Updater.busy) "…" else "Yangilash", Color.WHITE, Ui.GREEN).apply {
             setPadding(dp(14), dp(8), dp(14), dp(8))
             setOnClickListener {

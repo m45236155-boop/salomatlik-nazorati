@@ -24,6 +24,8 @@ object Updater {
     private const val CHECK_EVERY = 3_600_000L      // har soatda
 
     data class Release(val version: String, val apkUrl: String, val notes: String)
+    /** Tizim o'rnatishni bekor qilgan bo'lsa (masalan, Play Protect), brauzer orqali o'rnatish taklif qilinadi. */
+    @Volatile var failed = false
 
     @Volatile var available: Release? = null
     @Volatile var busy = false
@@ -207,8 +209,8 @@ class InstallReceiver : BroadcastReceiver() {
                 catch (e: Exception) { Updater.notify(c, "Yangilash tayyor", "O'rnatish uchun bosing.", confirm) }
             }
             PackageInstaller.STATUS_SUCCESS -> Updater.status = "Yangilandi"
-            PackageInstaller.STATUS_FAILURE_ABORTED -> Updater.status = "Yangilash bekor qilindi"
-            else -> Updater.status = "O'rnatilmadi: " + (i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "")
+            PackageInstaller.STATUS_FAILURE_ABORTED -> { Updater.status = "Bekor qilindi. Brauzer orqali o'rnating"; Updater.failed = true }
+            else -> { Updater.status = "O'rnatilmadi. Brauzer orqali o'rnating"; Updater.failed = true }
         }
     }
 }
