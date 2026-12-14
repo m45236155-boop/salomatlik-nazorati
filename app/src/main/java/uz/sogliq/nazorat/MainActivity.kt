@@ -167,18 +167,34 @@ class MainActivity : Activity() {
         familyMaps.forEach { it.onPause() }; familyMaps.clear()
         // aylantirish joyini saqlaymiz: "+" bosilganda yoki avtomatik yangilanganda sahifa tepaga qochmasin
         val pageKey = "$tab/$sub/$dayOffset/$calMonth"
-        val oldY = (content.getChildAt(0) as? ScrollView)?.scrollY ?: 0
-        val keepY = pageKey == lastPageKey
+        val old = content.getChildAt(0) as? ScrollView
+        val keepY = pageKey == lastPageKey && old != null
         lastPageKey = pageKey
-        content.removeAllViews()
-        when (tab) {
-            0 -> content.addView(when (sub) { "guide" -> guideView(); "work" -> workView(); "weight" -> weightView(); else -> healthView(start) })
-            1 -> content.addView(phoneView(start))
-            2 -> content.addView(mapView(start))
-            3 -> content.addView(weekView())
-            else -> content.addView(familyView())
+        val v = when (tab) {
+            0 -> when (sub) { "guide" -> guideView(); "work" -> workView(); "weight" -> weightView(); else -> healthView(start) }
+            1 -> phoneView(start)
+            2 -> mapView(start)
+            3 -> weekView()
+            else -> familyView()
         }
-        if (keepY && oldY > 0) (content.getChildAt(0) as? ScrollView)?.let { sv -> sv.post { sv.scrollTo(0, oldY) } }
+        if (keepY && v is ScrollView && v.childCount == 1) {
+            // o'sha sahifa: eski ScrollView qoladi, faqat ichidagi mazmun almashadi — joy saqlanadi, ekran sakramaydi
+            val inner = v.getChildAt(0)
+            v.removeAllViews()
+            val y = old!!.scrollY
+            old.removeAllViews()
+            old.addView(inner)
+            old.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    old.viewTreeObserver.removeOnPreDrawListener(this)
+                    if (old.scrollY != y) old.scrollTo(0, y)
+                    return true
+                }
+            })
+        } else {
+            content.removeAllViews()
+            content.addView(v)
+        }
         renderNav()
     }
 

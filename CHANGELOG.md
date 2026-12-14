@@ -1,3 +1,7 @@
+## v1.6.1
+
+- "+" va "−" tugmalari bosilganda ekran endi miltillamaydi va tepaga qochmaydi (sahifa o'z joyida yangilanadi).
+
 ## v1.6 — Ish jadvali, kalendar, kuchli eslatmalar
 
 - Ish jadvali: har kun uchun boshlanish/tugash, tushlik, tungi smena, "Bugun kech qolaman" (+1/+2 soat yoki istalgan vaqt).
