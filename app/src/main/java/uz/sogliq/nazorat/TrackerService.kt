@@ -205,7 +205,7 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
             eveningReport(p, dk)
         }
         if (hm % 5 == 0 && UsageHelper.hasAccess(this)) checkLimits(p, dk)
-        if (hm % 30 == 0) Updater.check(this, autoInstall = true)   // o'zi 6 soatda bir marta tekshiradi
+        if (hm % 30 == 0) Updater.check(this)   // o'zi soatiga bir marta tekshiradi
         if (hm % 5 == 0 && Family.role(this) == "child" && Family.configured(this))
             Thread { try { Family.push(this) } catch (e: Exception) { } }.start()
         val working = hour in 8..19

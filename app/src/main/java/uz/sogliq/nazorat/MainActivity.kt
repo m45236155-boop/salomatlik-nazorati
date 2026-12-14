@@ -97,11 +97,36 @@ class MainActivity : Activity() {
 
         askPermissions()
         render()
-        Updater.check(this, autoInstall = false) { render() }
+        UpdateJob.schedule(this)
+        if (intent?.getBooleanExtra("do_update", false) == true) startUpdate()
+        else Updater.check(this, force = true) { render() }
     }
 
-    override fun onNewIntent(i: Intent) { super.onNewIntent(i); if (i.getBooleanExtra("update", false)) { tab = 0; render() } }
-    override fun onResume() { super.onResume(); familyMaps.forEach { it.onResume() }; map?.onResume(); myLoc?.enableMyLocation(); handler.post(refresher); render() }
+    override fun onNewIntent(i: Intent) {
+        super.onNewIntent(i)
+        if (i.getBooleanExtra("do_update", false)) startUpdate()
+        else if (i.getBooleanExtra("update", false)) { tab = 0; render() }
+    }
+
+    /** Bildirishnomadagi "Yangilash" tugmasi. */
+    private fun startUpdate() {
+        tab = 0
+        if (!packageManager.canRequestPackageInstalls()) {
+            Toast.makeText(this, "Yangilash uchun \"noma'lum ilovalarni o'rnatish\" ruxsatini bering, keyin orqaga qayting", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            Store.prefs(this).edit().putBoolean("upd_pending", true).apply()
+            return
+        }
+        Updater.updateNow(this) { render() }
+        render()
+    }
+    override fun onResume() {
+        super.onResume()
+        val p = Store.prefs(this)
+        if (p.getBoolean("upd_pending", false) && packageManager.canRequestPackageInstalls()) {
+            p.edit().putBoolean("upd_pending", false).apply(); Updater.updateNow(this) { render() }
+        }
+        familyMaps.forEach { it.onResume() }; map?.onResume(); myLoc?.enableMyLocation(); handler.post(refresher); render() }
     override fun onPause() { super.onPause(); familyMaps.forEach { it.onPause() }; map?.onPause(); myLoc?.disableMyLocation(); handler.removeCallbacks(refresher) }
 
     private fun hasLocation() = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
