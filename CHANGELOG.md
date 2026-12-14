@@ -1,3 +1,13 @@
+## v1.4 — Ko'p bolali oila
+
+- Ota-ona sahifasida hamma farzandlar bitta ro'yxatda: yoshi, qadam, ekran vaqti, ogohlantirishlar.
+- Hamma farzandlar bitta xaritada.
+- Ikkinchi ota-ona: "Kalit olish" orqali 2–4 ota-ona bitta oilani ko'radi.
+- SOS tugmasi (bola telefonida): ota-onaga darhol xabar va joylashuv, 112 ga qo'ng'iroq.
+- Ota-onaga ogohlantirishlar: SOS, yoshiga nisbatan ekran vaqti oshsa, 3 soatdan beri ma'lumot kelmasa.
+- Ilova yopiq bo'lsa ham ota-ona telefoni har 15 daqiqada tekshiradi.
+- Bola ulanishda yoshini kiritadi, faol daqiqalari ham ko'rinadi.
+
 ## v1.3 — Profil va xalqaro normalar
 
 - Profil: ism, yosh, jins, bo'y, vazn, kasb.

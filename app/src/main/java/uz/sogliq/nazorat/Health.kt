@@ -101,11 +101,13 @@ object Health {
     }
 
     /** Ekran vaqti tavsiyasi (o'yin-kulgi uchun), daqiqada. 0 = cheklov tavsiya qilinmaydi. */
-    fun screenLimitMin(pr: Profile?): Int = when {
-        pr == null -> 0
-        pr.age < 2 -> 0
-        pr.age < 6 -> 60
-        pr.age < 18 -> 120
+    fun screenLimitMin(pr: Profile?): Int = if (pr == null) 0 else screenLimitForAge(pr.age)
+
+    fun screenLimitForAge(age: Int): Int = when {
+        age <= 0 -> 0
+        age < 2 -> 0
+        age < 6 -> 60
+        age < 18 -> 120
         else -> 0
     }
 

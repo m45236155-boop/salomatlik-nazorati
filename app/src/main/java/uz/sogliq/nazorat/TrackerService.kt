@@ -208,6 +208,8 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
         }
         if (hm % 5 == 0 && UsageHelper.hasAccess(this)) checkLimits(p, dk)
         if (hm % 30 == 0) Updater.check(this)   // o'zi soatiga bir marta tekshiradi
+        if (hm % 2 == 0 && Family.role(this) == "parent" && Family.configured(this))
+            Thread { try { val l = Family.fetchChildren(this); Family.children = l; Family.checkAlerts(this, l) } catch (e: Exception) { } }.start()
         if (hm % 5 == 0 && Family.role(this) == "child" && Family.configured(this))
             Thread { try { Family.push(this) } catch (e: Exception) { } }.start()
         // faol daqiqalar: daqiqasiga 80+ qadam = o'rtacha jadallikdagi yurish (JSST hisobiga kiradi)

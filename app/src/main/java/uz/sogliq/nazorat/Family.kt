@@ -16,7 +16,7 @@ import java.util.TimeZone
  * ota-ona telefoni ularni o'qiydi. Firebase SDK o'rniga oddiy REST so'rovlar ishlatiladi.
  *
  * Firestore tuzilishi:
- *   families/{KOD}                 { parents: [uid], created }
+ *   families/{KOD}                 { parents: [uid, uid2…], created, parentKey, parentKeyExp, joinKey }
  *   families/{KOD}/children/{uid}  { name, updated, steps, sitMin, km, screenMs, unlocks, apps[], lat, lon, locAt, track[] }
  * Xavfsizlik qoidalari: firestore.rules faylida.
  */
@@ -27,6 +27,7 @@ object Family {
         val uid: String, val name: String, val updated: Long, val steps: Int, val sitMin: Int, val km: Double,
         val screenMs: Long, val unlocks: Int, val apps: List<AppRow>, val lat: Double?, val lon: Double?,
         val locAt: Long, val track: List<Pt>, val tracking: Boolean,
+        val age: Int = 0, val active: Int = 0, val sosAt: Long = 0L,
     )
 
     private const val ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -43,6 +44,8 @@ object Family {
     @Volatile var children: List<Child> = emptyList()
     @Volatile var lastError: String? = null
     @Volatile var loading = false
+    @Volatile var parentCount = 1
+    @Volatile var parentKey: String? = null
 
     // ---------------- Auth (anonim) ----------------
 
@@ -125,10 +128,52 @@ object Family {
     /** Oiladagi bolalar ma'lumotini yuklaydi. */
     fun fetchChildren(c: Context): List<Child> {
         val (tok, _) = token(c)
-        val (st, txt) = http("GET", "${docs(c)}/families/${code(c)}/children?pageSize=20", null, tok)
+        val (st, txt) = http("GET", "${docs(c)}/families/${code(c)}/children?pageSize=50", null, tok)
         if (st != 200) throw IllegalStateException(errorText(st, txt))
         val arr = JSONObject(txt).optJSONArray("documents") ?: return emptyList()
-        return (0 until arr.length()).map { parseChild(arr.getJSONObject(it)) }.sortedBy { it.name }
+        return (0 until arr.length()).map { parseChild(arr.getJSONObject(it)) }.sortedWith(compareByDescending<Child> { it.age }.thenBy { it.name })
+    }
+
+    /** Oila hujjati: ota-onalar soni va 2-ota-ona uchun amaldagi kalit. */
+    fun fetchFamily(c: Context) {
+        val (tok, _) = token(c)
+        val (st, txt) = http("GET", "${docs(c)}/families/${code(c)}", null, tok)
+        if (st != 200) return
+        val f = JSONObject(txt).optJSONObject("fields") ?: return
+        parentCount = f.optJSONObject("parents")?.optJSONObject("arrayValue")?.optJSONArray("values")?.length() ?: 1
+        val exp = f.optJSONObject("parentKeyExp")?.optString("integerValue")?.toLongOrNull() ?: 0L
+        parentKey = if (exp > System.currentTimeMillis()) f.optJSONObject("parentKey")?.optString("stringValue") else null
+    }
+
+    /** Ikkinchi ota-ona uchun 24 soat amal qiladigan 6 belgili kalit yaratadi. */
+    fun makeParentKey(c: Context): String {
+        val (tok, _) = token(c)
+        val rnd = SecureRandom()
+        val key = (1..6).map { ALPHABET[rnd.nextInt(ALPHABET.length)] }.joinToString("")
+        val body = JSONObject().put("fields", JSONObject().put("parentKey", str(key))
+            .put("parentKeyExp", int(System.currentTimeMillis() + 24 * 3_600_000L)))
+        val (st, txt) = http("PATCH", "${docs(c)}/families/${code(c)}?updateMask.fieldPaths=parentKey&updateMask.fieldPaths=parentKeyExp", body.toString(), tok)
+        if (st != 200) throw IllegalStateException(errorText(st, txt))
+        parentKey = key
+        return key
+    }
+
+    /** Ikkinchi ota-ona: oila kodi + kalit bilan qo'shiladi. */
+    fun joinAsParent(c: Context, rawCode: String, rawKey: String) {
+        val code = normalize(rawCode); val key = normalize(rawKey)
+        if (code.length != 8 || key.length != 6) throw IllegalStateException("Oila kodi 8 ta, kalit 6 ta belgidan iborat")
+        val (tok, uid) = token(c)
+        val name = "projects/${projectId(c)}/databases/(default)/documents/families/$code"
+        val write = JSONObject()
+            .put("update", JSONObject().put("name", name).put("fields", JSONObject().put("joinKey", str(key))))
+            .put("updateMask", JSONObject().put("fieldPaths", JSONArray().put("joinKey")))
+            .put("updateTransforms", JSONArray().put(JSONObject().put("fieldPath", "parents")
+                .put("appendMissingElements", JSONObject().put("values", JSONArray().put(str(uid))))))
+            .put("currentDocument", JSONObject().put("exists", true))
+        val (st, txt) = http("POST", "${docs(c)}:commit", JSONObject().put("writes", JSONArray().put(write)).toString(), tok)
+        if (st == 403 || st == 404 || st == 400) throw IllegalStateException("Kod yoki kalit noto'g'ri (yoki kalit muddati tugagan)")
+        if (st != 200) throw IllegalStateException(errorText(st, txt))
+        Store.prefs(c).edit().putString("fam_role", "parent").putString("fam_code", code).apply()
     }
 
     private fun parseChild(d: JSONObject): Child {
@@ -151,7 +196,8 @@ object Family {
         }
         return Child(d.getString("name").substringAfterLast('/'), s("name").ifEmpty { "Bola" }, t("updated"), l("steps").toInt(),
             l("sitMin").toInt(), dv("km") ?: 0.0, l("screenMs"), l("unlocks").toInt(), apps, dv("lat"), dv("lon"), t("locAt"), track,
-            f.optJSONObject("tracking")?.optBoolean("booleanValue") ?: false)
+            f.optJSONObject("tracking")?.optBoolean("booleanValue") ?: false,
+            l("age").toInt(), l("active").toInt(), t("sosAt"))
     }
 
     // ---------------- Bola ----------------
@@ -163,6 +209,56 @@ object Family {
         Store.prefs(c).edit().putString("fam_name", name.trim().ifEmpty { "Bola" }).apply()
         push(c, code)
         Store.prefs(c).edit().putString("fam_role", "child").putString("fam_code", code).apply()
+    }
+
+    /** SOS: vaqt va joylashuvni darhol ota-onaga yuboradi. */
+    fun sos(c: Context) {
+        Store.prefs(c).edit().putLong("sos_at", System.currentTimeMillis()).apply()
+        push(c)
+    }
+
+    // ---------------- Ota-ona uchun ogohlantirishlar ----------------
+
+    /** Bolalar holatini tekshirib, kerak bo'lsa bildirishnoma chiqaradi (har bir holat uchun bir marta). */
+    fun checkAlerts(c: Context, list: List<Child>) {
+        val p = Store.prefs(c)
+        val now = System.currentTimeMillis()
+        val dk = Store.dayKey()
+        for (ch in list) {
+            val id = 2000 + (ch.uid.hashCode() and 0x3ff) * 4
+            if (ch.sosAt > 0 && now - ch.sosAt < 6 * 3_600_000L && p.getLong("sos_seen_${ch.uid}", 0L) < ch.sosAt) {
+                p.edit().putLong("sos_seen_${ch.uid}", ch.sosAt).apply()
+                alert(c, id, true, "🆘 ${ch.name}: SOS!", "${ch.name} yordam so'radi. Joylashuvini ko'rish uchun bosing va darhol bog'laning.")
+            }
+            val limit = Health.screenLimitForAge(ch.age)
+            if (limit > 0 && ch.screenMs >= limit * 60_000L && !p.getBoolean("al_scr_${ch.uid}_$dk", false) && Store.dayStart(ch.updated) == Store.dayStart(now)) {
+                p.edit().putBoolean("al_scr_${ch.uid}_$dk", true).apply()
+                alert(c, id + 1, false, "${ch.name}: ekran vaqti ko'p", "Bugun ${UsageHelper.fmt(ch.screenMs)}. ${ch.age} yosh uchun tavsiya: kuniga ${limit / 60} soatgacha (JSST/AAP).")
+            }
+            if (ch.updated > 0 && now - ch.updated > 3 * 3_600_000L && p.getLong("al_old_${ch.uid}", 0L) < ch.updated) {
+                p.edit().putLong("al_old_${ch.uid}", ch.updated).apply()
+                alert(c, id + 2, false, "${ch.name}: ma'lumot kelmayapti", "3 soatdan beri yangilanmagan. Telefon o'chgan, internet yo'q yoki kuzatuv o'chirilgan bo'lishi mumkin.")
+            }
+        }
+    }
+
+    private fun alert(c: Context, id: Int, urgent: Boolean, title: String, text: String) {
+        val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        val ch = if (urgent) "sos" else "family"
+        if (nm.getNotificationChannel(ch) == null)
+            nm.createNotificationChannel(android.app.NotificationChannel(ch, if (urgent) "SOS" else "Oila ogohlantirishlari",
+                android.app.NotificationManager.IMPORTANCE_HIGH).apply { enableVibration(true) })
+        val open = android.app.PendingIntent.getActivity(c, id, android.content.Intent(c, MainActivity::class.java).putExtra("tab", 4)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = android.app.Notification.Builder(c, ch)
+            .setSmallIcon(R.drawable.ic_stat).setColor(if (urgent) Ui.RED else Ui.PINK)
+            .setContentTitle(title).setContentText(text)
+            .setStyle(android.app.Notification.BigTextStyle().bigText(text))
+            .setContentIntent(open).setAutoCancel(true)
+            .apply { if (urgent) setCategory(android.app.Notification.CATEGORY_ALARM) }
+            .build()
+        nm.notify(id, n)
     }
 
     fun leave(c: Context) {
@@ -187,6 +283,10 @@ object Family {
             .put("sitMin", int(p.getInt("sit_$key", 0).toLong()))
             .put("km", dbl(Store.walkedKm(c, start)))
             .put("tracking", bool(p.getBoolean("on", false)))
+            .put("active", int(p.getInt("active_$key", 0).toLong()))
+            .put("age", int((Health.profile(c)?.age ?: p.getInt("fam_age", 0)).toLong()))
+        val sos = p.getLong("sos_at", 0L)
+        if (sos > 0) f.put("sosAt", ts(sos))
         if (UsageHelper.hasAccess(c)) {
             val r = UsageHelper.query(c, start, now)
             f.put("screenMs", int(r.apps.sumOf { it.ms }))
@@ -213,6 +313,30 @@ object Family {
             403 -> "Ruxsat yo'q (403). Firestore qoidalarini tekshiring."
             404 -> "Topilmadi (404). Firestore bazasi yaratilganini tekshiring."
             else -> "Xato $st${if (!msg.isNullOrEmpty()) ": $msg" else ""}"
+        }
+    }
+}
+
+/** Ota-ona telefonida: ilova yopiq bo'lsa ham har 15 daqiqada bolalar holatini tekshiradi. */
+class FamilyJob : android.app.job.JobService() {
+    override fun onStartJob(p: android.app.job.JobParameters): Boolean {
+        if (Family.role(this) != "parent" || !Family.configured(this)) return false
+        Thread {
+            try { val l = Family.fetchChildren(this); Family.children = l; Family.checkAlerts(this, l) } catch (e: Exception) { }
+            jobFinished(p, false)
+        }.start()
+        return true
+    }
+    override fun onStopJob(p: android.app.job.JobParameters) = true
+
+    companion object {
+        fun schedule(c: Context) {
+            val js = c.getSystemService(Context.JOB_SCHEDULER_SERVICE) as android.app.job.JobScheduler
+            if (Family.role(c) != "parent") { js.cancel(78); return }
+            if (js.getPendingJob(78) != null) return
+            js.schedule(android.app.job.JobInfo.Builder(78, android.content.ComponentName(c, FamilyJob::class.java))
+                .setRequiredNetworkType(android.app.job.JobInfo.NETWORK_TYPE_ANY)
+                .setPeriodic(15 * 60_000L).setPersisted(true).build())
         }
     }
 }

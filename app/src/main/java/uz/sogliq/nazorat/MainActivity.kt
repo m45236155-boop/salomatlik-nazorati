@@ -98,13 +98,16 @@ class MainActivity : Activity() {
         askPermissions()
         render()
         UpdateJob.schedule(this)
+        try { FamilyJob.schedule(this) } catch (e: Exception) { }
+        if (intent?.getIntExtra("tab", -1) == 4) { tab = 4; render(); loadFamily() }
         if (intent?.getBooleanExtra("do_update", false) == true) startUpdate()
         else Updater.check(this, force = true) { render() }
     }
 
     override fun onNewIntent(i: Intent) {
         super.onNewIntent(i)
-        if (i.getBooleanExtra("do_update", false)) startUpdate()
+        if (i.getIntExtra("tab", -1) == 4) { tab = 4; render(); loadFamily() }
+        else if (i.getBooleanExtra("do_update", false)) startUpdate()
         else if (i.getBooleanExtra("update", false)) { tab = 0; render() }
     }
 
@@ -255,6 +258,7 @@ class MainActivity : Activity() {
 
         Updater.available?.let { rel -> body.addView(updateCard(rel), lp(b = dp(12))) }
         val pr = Health.profile(this)
+        if (Family.role(this) == "child" && dayOffset == 0) body.addView(sosButton(), lp(b = dp(12)))
         body.addView(profileCard(pr), lp(b = dp(12)))
 
         // qadam halqasi
@@ -790,7 +794,7 @@ class MainActivity : Activity() {
         if (Family.role(this) != "parent" || Family.loading || !Family.configured(this)) return
         Family.loading = true
         Thread {
-            try { Family.children = Family.fetchChildren(this); Family.lastError = null }
+            try { Family.children = Family.fetchChildren(this); Family.lastError = null; Family.fetchFamily(this) }
             catch (e: Exception) { Family.lastError = e.message ?: "Internet xatosi" }
             Family.loading = false
             runOnUiThread { if (tab == 4) render() }
@@ -828,7 +832,7 @@ class MainActivity : Activity() {
                     if (Family.loading) return@primaryButton
                     Family.loading = true; render()
                     Thread {
-                        val err = try { Family.createFamily(this); null } catch (e: Exception) { e.message }
+                        val err = try { Family.createFamily(this); FamilyJob.schedule(this); null } catch (e: Exception) { e.message }
                         Family.loading = false
                         runOnUiThread { if (err != null) Toast.makeText(this, err, Toast.LENGTH_LONG).show(); render(); loadFamily() }
                     }.start()
@@ -844,14 +848,17 @@ class MainActivity : Activity() {
                     background = Ui.rounded(Ui.LINE, dp(14).toFloat()); setPadding(dp(14), dp(12), dp(14), dp(12)); isSingleLine = true
                 }
                 val nameIn = field("Ismi (masalan, Ali)")
+                val ageIn = field("Yoshi (masalan, 12)").apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER }
                 val codeIn = field("Kod: XXXX-XXXX").apply {
                     inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
                 }
                 child.addView(nameIn, lp(t = dp(12)))
+                child.addView(ageIn, lp(t = dp(8)))
                 child.addView(codeIn, lp(t = dp(8)))
                 child.addView(primaryButton(if (Family.loading) "Kutilmoqda…" else "Ulanish") {
                     if (Family.loading) return@primaryButton
                     val cd = codeIn.text.toString(); val nm = nameIn.text.toString()
+                    ageIn.text.toString().toIntOrNull()?.takeIf { it in 1..99 }?.let { Store.prefs(this).edit().putInt("fam_age", it).apply() }
                     Family.loading = true
                     Thread {
                         val err = try { Family.joinAsChild(this, cd, nm); null } catch (e: Exception) { e.message }
@@ -863,7 +870,27 @@ class MainActivity : Activity() {
                         }
                     }.start()
                 }, lp(t = dp(12)))
-                body.addView(child, lp(b = dp(10)))
+                body.addView(child, lp(b = dp(12)))
+
+                val second = card()
+                second.addView(iconBadge(R.drawable.ic_family, Ui.PURPLE, Ui.TINT_PURPLE, 44))
+                second.addView(text("Men ikkinchi ota-onaman", 17f, Ui.TEXT, true).apply { setPadding(0, dp(10), 0, dp(4)) })
+                second.addView(text("Oila allaqachon bor bo'lsa: birinchi ota-onadagi oila kodi va \"2-ota-ona kaliti\"ni kiriting. Ikkalangiz ham hamma farzandlarni ko'rasiz.", 13.5f, Ui.MUTED).apply { setLineSpacing(0f, 1.15f) })
+                val famIn = field("Oila kodi: XXXX-XXXX").apply { inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS }
+                val keyIn = field("Kalit: 6 belgi").apply { inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS }
+                second.addView(famIn, lp(t = dp(12)))
+                second.addView(keyIn, lp(t = dp(8)))
+                second.addView(primaryButton(if (Family.loading) "Kutilmoqda…" else "Oilaga qo'shilish", intArrayOf(Ui.PURPLE_D, Ui.PURPLE)) {
+                    if (Family.loading) return@primaryButton
+                    val cd = famIn.text.toString(); val k = keyIn.text.toString()
+                    Family.loading = true
+                    Thread {
+                        val err = try { Family.joinAsParent(this, cd, k); FamilyJob.schedule(this); null } catch (e: Exception) { e.message }
+                        Family.loading = false
+                        runOnUiThread { Toast.makeText(this, err ?: "Oilaga qo'shildingiz ✅", Toast.LENGTH_LONG).show(); render(); loadFamily() }
+                    }.start()
+                }, lp(t = dp(12)))
+                body.addView(second, lp(b = dp(10)))
                 body.addView(hint("Bola telefonida doim \"Ota-ona bilan ulangan\" degan yozuv ko'rinib turadi. Ma'lumot har 5 daqiqada yuboriladi, buning uchun kuzatuv yoqilgan bo'lishi kerak."))
             }
             "child" -> {
@@ -881,6 +908,7 @@ class MainActivity : Activity() {
                 c.addView(text("Ota-onangiz quyidagilarni ko'radi: qadamlar, o'tirgan vaqt, yurgan masofa, ekran vaqti, eng ko'p ishlatilgan ilovalar va joylashuv (bugungi yo'l).", 13.5f, Ui.MUTED).apply {
                     setPadding(0, dp(12), 0, 0); setLineSpacing(0f, 1.15f)
                 })
+                body.addView(sosButton(), lp(b = dp(12)))
                 if (!p.getBoolean("on", false))
                     c.addView(pill("Kuzatuv o'chiq: ma'lumot yuborilmayapti", Ui.RED, Ui.TINT_ORANGE), lp(LinearLayout.LayoutParams.WRAP_CONTENT, t = dp(10)))
                 c.addView(primaryButton(if (Family.loading) "Yuborilmoqda…" else "Hozir yuborish") {
@@ -922,10 +950,136 @@ class MainActivity : Activity() {
                         })
                     })
                 }
+                val now = System.currentTimeMillis()
+                Family.children.filter { it.sosAt > 0 && now - it.sosAt < 6 * 3_600_000L }.forEach { ch ->
+                    body.addView(card().apply {
+                        background = Ui.rounded(Ui.RED, dp(22).toFloat())
+                        addView(text("🆘 ${ch.name} yordam so'radi", 17f, Color.WHITE, true))
+                        addView(text("${ago(ch.sosAt)} • pastda joylashuvi bor. Darhol bog'laning.", 13f, Color.WHITE))
+                    }, lp(b = dp(12)))
+                }
+                if (Family.children.size >= 2) {
+                    body.addView(summaryCard(Family.children), lp(b = dp(12)))
+                    familyMap(Family.children)?.let { body.addView(it, lp(b = dp(12))) }
+                }
                 for (ch in Family.children) body.addView(childCard(ch), lp(b = dp(12)))
+                body.addView(secondParentCard(), lp(b = dp(12)))
             }
         }
-        return page(header(Ui.HEADERS[4], "Oila", if (role == "parent" && Family.children.size == 1) Family.children[0].name else "Oila rejimi", sub, 56, dateNav = false), 36, body)
+        val title = when {
+            role == "parent" && Family.children.size == 1 -> Family.children[0].name
+            role == "parent" && Family.children.size > 1 -> "${Family.children.size} farzand"
+            else -> "Oila rejimi"
+        }
+        val sub2 = if (role == "parent") "Kod: ${Family.pretty(code)} • ${Family.parentCount} ota-ona" else sub
+        return page(header(Ui.HEADERS[4], "Oila", title, sub2, 56, dateNav = false), 36, body)
+    }
+
+    private fun sosButton(): View = primaryButton("🆘  SOS — yordam kerak", intArrayOf(Ui.RED, Color.parseColor("#E5673A"))) {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("SOS yuborilsinmi?")
+            .setMessage("Ota-onangizga darhol xabar va joylashuvingiz yuboriladi.")
+            .setPositiveButton("Yuborish") { _, _ ->
+                Thread {
+                    val err = try { Family.sos(this); null } catch (e: Exception) { e.message }
+                    runOnUiThread {
+                        Toast.makeText(this, if (err == null) "SOS yuborildi. Ota-onangiz xabar oladi." else "Internet yo'q: $err. 112 ga qo'ng'iroq qiling.", Toast.LENGTH_LONG).show()
+                        if (err != null) try { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:112"))) } catch (e: Exception) { }
+                    }
+                }.start()
+            }
+            .setNeutralButton("112 ga qo'ng'iroq") { _, _ -> try { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:112"))) } catch (e: Exception) { } }
+            .setNegativeButton("Bekor", null).show()
+    }
+
+    /** Ko'p bolali oila: hamma farzandlar bitta ro'yxatda. */
+    private fun summaryCard(list: List<Family.Child>): View {
+        val c = card()
+        c.addView(text("Farzandlar", 15f, Ui.TEXT, true).apply { setPadding(dp(2), 0, 0, dp(6)) })
+        val now = System.currentTimeMillis()
+        list.forEachIndexed { i, ch ->
+            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
+            row.addView(text(ch.name.take(1).uppercase(), 16f, Color.WHITE, true).apply {
+                gravity = Gravity.CENTER; background = Ui.gradient(Ui.HEADERS[4], dp(12).toFloat())
+            }, LinearLayout.LayoutParams(dp(38), dp(38)))
+            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
+            col.addView(text(ch.name + if (ch.age > 0) "  •  ${ch.age} yosh" else "", 14.5f, Ui.TEXT, true))
+            val lim = Health.screenLimitForAge(ch.age)
+            val scrBad = lim > 0 && ch.screenMs >= lim * 60_000L
+            val stale = now - ch.updated > 3_600_000L
+            val chips = LinearLayout(this).apply { setPadding(0, dp(4), 0, 0) }
+            fun chip(t: String, fg: Int, bg: Int) = chips.addView(pill(t, fg, bg), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(5) })
+            chip("🚶 ${ch.steps}", Color.parseColor("#0B8A66"), Ui.TINT_GREEN)
+            chip("📱 ${short(ch.screenMs)}", if (scrBad) Ui.RED else Ui.PURPLE_D, if (scrBad) Ui.TINT_ORANGE else Ui.TINT_PURPLE)
+            if (stale) chip(ago(ch.updated), Ui.RED, Ui.TINT_ORANGE)
+            col.addView(chips)
+            row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            c.addView(row)
+            if (i < list.size - 1) c.addView(View(this).apply { setBackgroundColor(Ui.LINE) }, lp(h = 1))
+        }
+        return c
+    }
+
+    /** Hamma farzandlar bitta xaritada. */
+    private fun familyMap(list: List<Family.Child>): View? {
+        val located = list.filter { it.lat != null && it.lon != null }
+        if (located.size < 2) return null
+        val m = MapView(this)
+        m.setTileSource(TileSourceFactory.MAPNIK)
+        m.setMultiTouchControls(true)
+        m.zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
+        val colors = intArrayOf(Ui.PINK, Ui.MAP_BLUE, Ui.GREEN, Ui.ORANGE, Ui.PURPLE_D, Ui.TEAL)
+        val pts = located.mapIndexed { i, ch ->
+            val gp = GeoPoint(ch.lat!!, ch.lon!!)
+            m.overlays.add(Marker(m).apply {
+                position = gp; icon = numberDot(ch.name.take(1).uppercase(), colors[i % colors.size])
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER); title = "${ch.name} • ${ago(ch.locAt)}"
+            })
+            gp
+        }
+        m.setOnTouchListener { v, _ -> v.parent.requestDisallowInterceptTouchEvent(true); false }
+        m.addOnFirstLayoutListener { _, _, _, _, _ ->
+            val box = BoundingBox.fromGeoPoints(pts)
+            if (box.latitudeSpan < 0.002 && box.longitudeSpanWithDateLine < 0.002) { m.controller.setZoom(16.0); m.controller.setCenter(box.centerWithDateLine) }
+            else m.zoomToBoundingBox(box.increaseByScale(1.4f), false)
+        }
+        m.controller.setZoom(13.0); m.controller.setCenter(pts[0])
+        familyMaps.add(m)
+        val c = card(10)
+        c.addView(text("Hammasi xaritada", 15f, Ui.TEXT, true).apply { setPadding(dp(4), 0, 0, dp(8)) })
+        val box = FrameLayout(this); box.addView(m); box.post { box.roundClip(dp(16).toFloat()) }
+        c.addView(box, lp(h = dp(240)))
+        return c
+    }
+
+    /** Ikkinchi ota-onani qo'shish. */
+    private fun secondParentCard(): View {
+        val c = card()
+        c.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(iconBadge(R.drawable.ic_family, Ui.PURPLE, Ui.TINT_PURPLE))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0)
+                addView(text("Ikkinchi ota-ona", 14.5f, Ui.TEXT, true))
+                addView(text("Hozir: ${Family.parentCount} ota-ona (ko'pi bilan 4)", 12f, Ui.MUTED))
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        })
+        val key = Family.parentKey
+        if (key != null) {
+            c.addView(text("Ikkinchi ota-ona o'z telefonida \"Oila\" → \"Men ikkinchi ota-onaman\" ni tanlab, shularni kiritsin (24 soat amal qiladi):", 12.5f, Ui.MUTED).apply { setPadding(0, dp(10), 0, dp(6)); setLineSpacing(0f, 1.15f) })
+            c.addView(text("Oila kodi: ${Family.pretty(Family.code(this))}\nKalit: $key", 18f, Ui.PURPLE_D, true).apply { letterSpacing = 0.05f })
+        } else {
+            c.addView(pill("Kalit olish", Color.WHITE, Ui.PURPLE).apply {
+                gravity = Gravity.CENTER; setPadding(dp(14), dp(9), dp(14), dp(9))
+                setOnClickListener {
+                    Thread {
+                        val err = try { Family.makeParentKey(this@MainActivity); null } catch (e: Exception) { e.message }
+                        runOnUiThread { if (err != null) Toast.makeText(this@MainActivity, err, Toast.LENGTH_LONG).show(); render() }
+                    }.start()
+                }
+            }, lp(t = dp(12)))
+        }
+        return c
     }
 
     private fun childCard(ch: Family.Child): View {
@@ -937,7 +1091,7 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(dp(44), dp(44)))
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0)
-                addView(text(ch.name, 17f, Ui.TEXT, true))
+                addView(text(ch.name + if (ch.age > 0) ", ${ch.age} yosh" else "", 17f, Ui.TEXT, true))
                 addView(text("Yangilangan: ${ago(ch.updated)}", 12f, if (System.currentTimeMillis() - ch.updated > 3_600_000L) Ui.RED else Ui.MUTED))
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             if (!ch.tracking) addView(pill("kuzatuv o'chiq", Ui.RED, Ui.TINT_ORANGE))
@@ -957,7 +1111,9 @@ class MainActivity : Activity() {
         grid.addView(stat(R.drawable.ic_sit, Ui.ORANGE, Ui.TINT_ORANGE, short(ch.sitMin * 60_000L), "o'tirgan"), w())
         grid.addView(stat(R.drawable.ic_pin, Ui.MAP_BLUE, Ui.TINT_BLUE, "%.1f km".format(ch.km), "yurgan"), w())
         c.addView(grid)
-        c.addView(text("Telefon qulfi ${ch.unlocks} marta ochildi", 12.5f, Ui.MUTED).apply { setPadding(dp(4), dp(10), 0, 0) })
+        val lim = Health.screenLimitForAge(ch.age)
+        c.addView(text("Telefon qulfi ${ch.unlocks} marta ochildi • faol ${ch.active} daq / 60" +
+            (if (lim > 0) "\nEkran vaqti tavsiyasi: kuniga ${lim / 60} soatgacha" else ""), 12.5f, Ui.MUTED).apply { setPadding(dp(4), dp(10), 0, 0) })
 
         // ilovalar
         if (ch.apps.isNotEmpty()) {

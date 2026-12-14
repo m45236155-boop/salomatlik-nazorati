@@ -50,6 +50,10 @@
         <receiver android:name=".ActionReceiver" android:exported="false" />
 
         <service
+            android:name=".FamilyJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service
             android:name=".UpdateJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
