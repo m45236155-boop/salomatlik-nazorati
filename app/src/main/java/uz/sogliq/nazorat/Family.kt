@@ -24,7 +24,7 @@ import java.util.TimeZone
 object Family {
     data class AppRow(val label: String, val ms: Long, val pkg: String = "")
     /** Ota-ona boshqaruvi: butun telefonni bloklash, ilova limitlari (daqiqa; -2 = butunlay bloklangan), PIN. */
-    data class Controls(val blockAll: Boolean = false, val limits: Map<String, Int> = emptyMap(), val pinHash: String = "")
+    data class Controls(val blockAll: Boolean = false, val limits: Map<String, Int> = emptyMap(), val pinHash: String = "", val removed: Boolean = false)
     data class Pt(val lat: Double, val lon: Double)
     data class Child(
         val uid: String, val name: String, val updated: Long, val steps: Int, val sitMin: Int, val km: Double,
@@ -231,7 +231,8 @@ object Family {
         val m = HashMap<String, Int>()
         lim?.keys()?.forEach { k -> lim.optJSONObject(k)?.optString("integerValue")?.toIntOrNull()?.let { m[k] = it } }
         return Controls(f.optJSONObject("blockAll")?.optBoolean("booleanValue") ?: false, m,
-            f.optJSONObject("pinHash")?.optString("stringValue") ?: "")
+            f.optJSONObject("pinHash")?.optString("stringValue") ?: "",
+            f.optJSONObject("removed")?.optBoolean("booleanValue") ?: false)
     }
 
     /** Ota-ona: hamma bolalar uchun boshqaruv sozlamalarini yuklaydi. */
@@ -254,10 +255,21 @@ object Family {
         val (tok, _) = token(c)
         val lim = JSONObject(); ctl.limits.forEach { (k, v) -> lim.put(k, int(v.toLong())) }
         val f = JSONObject().put("blockAll", bool(ctl.blockAll)).put("limits", map(lim))
-            .put("pinHash", str(ctl.pinHash)).put("updated", ts(System.currentTimeMillis()))
+            .put("pinHash", str(ctl.pinHash)).put("removed", bool(ctl.removed)).put("updated", ts(System.currentTimeMillis()))
         val (st, txt) = http("PATCH", "${docs(c)}/families/${code(c)}/controls/$childUid", JSONObject().put("fields", f).toString(), tok)
-        if (st != 200) throw IllegalStateException(if (st == 403) "Ruxsat yo'q: Firebase qoidalarini yangilang (v1.7)" else errorText(st, txt))
+        if (st != 200) throw IllegalStateException(if (st == 403) RULES_HINT else errorText(st, txt))
         controls = controls + (childUid to ctl)
+    }
+
+    const val RULES_HINT = "Firebase qoidalari hali yangilanmagan. Firebase → Firestore → Rules ga yangi matnni qo'yib, Publish bosing."
+
+    /** Ota-ona: bolani oiladan chiqaradi. Bola telefoni 1 daqiqa ichida o'zi uziladi va qayta yozolmaydi. */
+    fun removeChild(c: Context, childUid: String) {
+        saveControls(c, childUid, (controls[childUid] ?: Controls()).copy(removed = true, blockAll = false))
+        val (tok, _) = token(c)
+        val (st, txt) = http("DELETE", "${docs(c)}/families/${code(c)}/children/$childUid", null, tok)
+        if (st != 200) throw IllegalStateException(if (st == 403) RULES_HINT else errorText(st, txt))
+        children = children.filter { it.uid != childUid }
     }
 
     /** Bola: ota-ona sozlamalarini olib, telefonda saqlaydi (internet bo'lmasa ham ishlashi uchun). */
@@ -268,6 +280,13 @@ object Family {
         if (st == 404) { p.edit().putBoolean("pc_block", false).putString("pc_limits", "{}").apply(); return }
         if (st != 200) return
         val ctl = parseControls(JSONObject(txt).optJSONObject("fields"))
+        if (ctl.removed) {
+            leave(c)
+            // keyin qayta ulanish mumkin bo'lishi uchun yangi anonim identifikator olinadi
+            p.edit().remove("fb_id").remove("fb_refresh").remove("fb_uid").remove("fb_exp").apply()
+            alert(c, 2999, false, "Oiladan chiqarildingiz", "Ota-onangiz bu telefonni oila ro'yxatidan olib tashladi. Endi ma'lumot yuborilmaydi va cheklovlar olib tashlandi.")
+            return
+        }
         val lim = JSONObject(); ctl.limits.forEach { (k, v) -> lim.put(k, v) }
         p.edit().putBoolean("pc_block", ctl.blockAll).putString("pc_limits", lim.toString()).apply()
         if (ctl.pinHash.isNotEmpty()) p.edit().putString("pin_hash", ctl.pinHash).apply()

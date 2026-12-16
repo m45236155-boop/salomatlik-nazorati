@@ -1,3 +1,8 @@
+## v1.8
+
+- Ota-ona farzandni oiladan chiqarishi mumkin: ro'yxatdan o'chadi, bolaning telefoni o'zi uziladi va cheklovlar olib tashlanadi.
+- Firebase qoidalari yangilanmagan bo'lsa, aniq yo'riqnoma chiqadi.
+
 ## v1.7.1
 
 - Ilova cheklovi uchun "Maxsus imkoniyatlar" xizmati: ochilgan ilova darhol aniqlanadi va limit tugasa yopiladi (eng ishonchli usul).

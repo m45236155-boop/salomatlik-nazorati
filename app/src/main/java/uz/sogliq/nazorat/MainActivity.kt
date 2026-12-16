@@ -1783,6 +1783,20 @@ class MainActivity : Activity() {
             }
         })
 
+        c.addView(text("Oiladan chiqarish", 13f, Ui.MUTED, true).apply {
+            setPadding(dp(4), dp(8), 0, 0)
+            setOnClickListener {
+                android.app.AlertDialog.Builder(this@MainActivity).setTitle("${ch.name} oiladan chiqarilsinmi?")
+                    .setMessage("Uning ma'lumotlari ro'yxatdan o'chadi, telefonidagi ilova oiladan uziladi va cheklovlar olib tashlanadi. Keyin qayta ulash uchun kodni yana kiritish kerak bo'ladi.")
+                    .setPositiveButton("Chiqarish") { _, _ ->
+                        Thread {
+                            val err = try { Family.removeChild(this@MainActivity, ch.uid); null } catch (e: Exception) { e.message }
+                            runOnUiThread { Toast.makeText(this@MainActivity, err ?: "${ch.name} oiladan chiqarildi", Toast.LENGTH_LONG).show(); render() }
+                        }.start()
+                    }.setNegativeButton("Yo'q", null).show()
+            }
+        })
+
         // ilovalar
         if (ch.apps.isNotEmpty()) {
             c.addView(text("Ko'p ishlatgan ilovalari", 14f, Ui.TEXT, true).apply { setPadding(0, dp(12), 0, dp(4)) })
