@@ -1,3 +1,12 @@
+## v2.0 — Fitnes va yoga
+
+- Yangi "Fitnes" bo'limi: ertalabki yoga, bel va bo'yin, ofisda 5 daqiqa, uyda kuch mashqlari, 1 daqiqalik nafas.
+- Taymerli mashg'ulot: har bir mashq tavsifi, sanoq, ovozli signal va tebranish, pauza va o'tkazib yuborish.
+- Nafas mashqi: 4-4-6 ritmida kattalashib-kichrayadigan doira.
+- Kunlik vazifalar, ketma-ket kunlar seriyasi, 8 ta nishon va yulduzlar.
+- Mashg'ulot daqiqalari faol daqiqalarga qo'shiladi.
+- Oila sahifasida haftalik qadam kubogi: farzandlar va siz bir reytingda.
+
 ## v1.9 — Avatarka
 
 - Avatarka tanlash: 20 ta tayyor avatar yoki galereyadan rasm (profil kartasidagi rasmni bosing).

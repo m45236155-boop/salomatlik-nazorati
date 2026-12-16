@@ -175,6 +175,7 @@ class MainActivity : Activity() {
             1 -> phoneView(start)
             2 -> mapView(start)
             3 -> weekView()
+            5 -> fitnessView()
             else -> familyView()
         }
         if (keepY && v is ScrollView && v.childCount == 1) {
@@ -202,9 +203,11 @@ class MainActivity : Activity() {
 
     private fun renderNav() {
         navBar.removeAllViews()
-        val items = listOf("Salomatlik" to R.drawable.ic_heart, "Telefon" to R.drawable.ic_phone,
-            "Xarita" to R.drawable.ic_map, "Hafta" to R.drawable.ic_chart, "Oila" to R.drawable.ic_family)
-        items.forEachIndexed { i, (name, icon) ->
+        // tab raqamlari o'zgarmaydi (5 = Fitnes), faqat ko'rinish tartibi
+        val items = listOf(Triple(0, "Salomatlik", R.drawable.ic_heart), Triple(5, "Fitnes", R.drawable.ic_fitness),
+            Triple(1, "Telefon", R.drawable.ic_phone), Triple(2, "Xarita", R.drawable.ic_map),
+            Triple(3, "Hafta", R.drawable.ic_chart), Triple(4, "Oila", R.drawable.ic_family))
+        items.forEach { (i, name, icon) ->
             val on = i == tab
             val col = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
@@ -214,11 +217,11 @@ class MainActivity : Activity() {
             val ic = ImageView(this).apply {
                 setImageResource(icon)
                 imageTintList = ColorStateList.valueOf(if (on) Ui.GREEN else Ui.NAV_OFF)
-                setPadding(dp(16), dp(3), dp(16), dp(3))
+                setPadding(dp(14), dp(3), dp(14), dp(3))
                 if (on) background = Ui.rounded(Ui.TINT_GREEN, dp(14).toFloat())
             }
-            col.addView(ic, LinearLayout.LayoutParams(dp(54), dp(28)))
-            col.addView(text(name, 11f, if (on) Ui.GREEN else Ui.NAV_OFF, on).apply { gravity = Gravity.CENTER; setPadding(0, dp(3), 0, 0) })
+            col.addView(ic, LinearLayout.LayoutParams(dp(50), dp(28)))
+            col.addView(text(name, 10.5f, if (on) Ui.GREEN else Ui.NAV_OFF, on).apply { gravity = Gravity.CENTER; setPadding(0, dp(3), 0, 0) })
             navBar.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         }
     }
@@ -1241,6 +1244,71 @@ class MainActivity : Activity() {
             "Jami ekran vaqti • qulf ${r.unlocks} marta ochildi", 56), 36, body)
     }
 
+    // ---------------- Fitnes ----------------
+    private fun fitnessView(): View {
+        val body = column()
+        val streak = Fitness.streak(this)
+
+        // mashg'ulotlar
+        for (w in Fitness.WORKOUTS) {
+            val c = card().apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            c.addView(text(w.emoji, 28f).apply { gravity = Gravity.CENTER; background = Ui.gradient(w.colors, dp(16).toFloat()) },
+                LinearLayout.LayoutParams(dp(56), dp(56)))
+            c.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0)
+                addView(text(w.title, 15f, Ui.TEXT, true))
+                addView(text("${w.minutes} daq • ${if (w.id == "breath") "4-4-6 nafas" else "${w.poses} ta mashq"} • ${w.sub}", 12f, Ui.MUTED))
+                val n = Store.prefs(this@MainActivity).getInt("cnt_${w.id}", 0)
+                if (n > 0) addView(text("$n marta bajarilgan", 11f, Ui.GREEN))
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            c.addView(pill("▶", Color.WHITE, w.colors[1]).apply { setPadding(dp(14), dp(8), dp(14), dp(8)) })
+            c.setOnClickListener { startActivity(Intent(this, WorkoutActivity::class.java).putExtra("id", w.id)) }
+            body.addView(c, lp(b = dp(10)))
+        }
+
+        // kunlik vazifalar
+        val tc = card()
+        tc.addView(text("Bugungi vazifalar", 15f, Ui.TEXT, true).apply { setPadding(0, 0, 0, dp(4)) })
+        val tasks = Fitness.tasks(this)
+        tasks.forEachIndexed { i, t ->
+            tc.addView(LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(9), 0, dp(9))
+                addView(text((if (t.ok) "✅ " else "⬜ ") + t.title, 14f, Ui.TEXT), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(text(t.value, 14f, if (t.ok) Ui.GREEN else Ui.TEXT, true))
+            })
+            if (i < tasks.size - 1) tc.addView(View(this).apply { setBackgroundColor(Ui.LINE) }, lp(h = 1))
+        }
+        tc.addView(text("4 vazifadan 3 tasini bajarsangiz, kun seriyaga qo'shiladi", 11.5f, Ui.MUTED).apply { setPadding(0, dp(6), 0, 0) })
+        body.addView(tc, lp(b = dp(12)))
+
+        // nishonlar
+        val bc = card()
+        bc.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(text("Nishonlar", 15f, Ui.TEXT, true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(text("⭐ ${Fitness.stars(this@MainActivity)}", 18f, Ui.AMBER, true))
+        })
+        val badges = Fitness.badges(this)
+        badges.chunked(4).forEach { rowB ->
+            bc.addView(LinearLayout(this).apply {
+                setPadding(0, dp(10), 0, 0)
+                rowB.forEach { b ->
+                    addView(LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; alpha = if (b.got) 1f else 0.3f
+                        addView(text(b.emoji, 28f).apply { gravity = Gravity.CENTER })
+                        addView(text(b.name, 10.5f, Ui.MUTED).apply { gravity = Gravity.CENTER })
+                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                }
+            })
+        }
+        body.addView(bc, lp(b = dp(12)))
+        body.addView(hint("Og'riq yoki bosh aylanishi bo'lsa, mashqni to'xtating. Surunkali kasalligingiz bo'lsa, avval shifokor bilan maslahatlashing."))
+
+        val title = if (streak > 0) "🔥 $streak kunlik seriya" else "Bugun nima qilamiz?"
+        val subT = if (streak > 0) "Ertaga ham bajarsangiz — ${streak + 1} kun!" else "5–15 daqiqalik mashg'ulotlar, jihozsiz"
+        return page(header(intArrayOf(Ui.PURPLE, Color.parseColor("#E96A8D"), Color.parseColor("#F29A76")), "Fitnes va yoga", title, subT, 40, dateNav = false), 22, body)
+    }
+
     // ---------------- 3. Xarita ----------------
     private fun mapView(start: Long): View {
         val pts = Store.day(this, start)
@@ -1626,6 +1694,7 @@ class MainActivity : Activity() {
                         addView(text("${ago(ch.sosAt)} • pastda joylashuvi bor. Darhol bog'laning.", 13f, Color.WHITE))
                     }, lp(b = dp(12)))
                 }
+                if (Family.children.isNotEmpty()) body.addView(cupCard(Family.children), lp(b = dp(12)))
                 if (Family.children.size >= 2) {
                     body.addView(summaryCard(Family.children), lp(b = dp(12)))
                     familyMap(Family.children)?.let { body.addView(it, lp(b = dp(12))) }
@@ -1658,6 +1727,30 @@ class MainActivity : Activity() {
             }
             .setNeutralButton("112 ga qo'ng'iroq") { _, _ -> try { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:112"))) } catch (e: Exception) { } }
             .setNegativeButton("Bekor", null).show()
+    }
+
+    /** Oilaviy musobaqa: joriy hafta qadamlari reytingi (ota-ona ham qatnashadi). */
+    private fun cupCard(list: List<Family.Child>): View {
+        val me = Fitness.weekSteps(this)
+        val myName = Health.profile(this)?.name?.ifBlank { null } ?: "Men"
+        val rows = (list.map { Triple(it.name + if (it.age > 0) ", ${it.age} yosh" else "", it.week, it.avatar to it.name) } +
+            Triple("$myName (siz)", me, Avatar.get(this) to myName)).sortedByDescending { it.second }
+        val cal = Calendar.getInstance()
+        val daysLeft = (8 - cal.get(Calendar.DAY_OF_WEEK)) % 7
+        val c = card()
+        c.addView(text("🏆 Haftalik qadam kubogi", 15f, Ui.TEXT, true))
+        c.addView(text(if (daysLeft == 0) "Bugun yakshanba — oxirgi kun!" else "Yakshanbagacha $daysLeft kun qoldi", 12f, Ui.MUTED).apply { setPadding(0, dp(2), 0, dp(6)) })
+        rows.forEachIndexed { i, (name, steps, av) ->
+            c.addView(LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(7), 0, dp(7))
+                addView(text(when (i) { 0 -> "🥇"; 1 -> "🥈"; 2 -> "🥉"; else -> "${i + 1}." }, 18f).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(34), ViewGroup.LayoutParams.WRAP_CONTENT))
+                addView(Avatar.view(this@MainActivity, av.first, av.second, 30), LinearLayout.LayoutParams(dp(30), dp(30)).apply { rightMargin = dp(10) })
+                addView(text(name, 14f, Ui.TEXT, i == 0), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(text("%,d".format(steps).replace(',', ' '), 14.5f, Ui.TEXT, true))
+            })
+        }
+        c.addView(text("Farzandning qadamlari uning telefonida 2.0 versiya bo'lsa ko'rinadi", 11f, Ui.NAV_OFF).apply { setPadding(0, dp(6), 0, 0) })
+        return c
     }
 
     /** Ko'p bolali oila: hamma farzandlar bitta ro'yxatda. */

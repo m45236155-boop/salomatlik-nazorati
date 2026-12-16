@@ -31,7 +31,7 @@ object Family {
         val screenMs: Long, val unlocks: Int, val apps: List<AppRow>, val lat: Double?, val lon: Double?,
         val locAt: Long, val track: List<Pt>, val tracking: Boolean,
         val age: Int = 0, val active: Int = 0, val sosAt: Long = 0L,
-        val avatar: String = "",
+        val avatar: String = "", val week: Int = 0,
         val ver: String = "", val usageOk: Boolean = true, val overlayOk: Boolean = true, val adminOk: Boolean = true,
     ) {
         /** Eski versiyalardagi GPS xatosidan himoya: masofa qadamlar sonidan oshmasin (~0,9 m qadam). */
@@ -210,7 +210,7 @@ object Family {
         return Child(d.getString("name").substringAfterLast('/'), s("name").ifEmpty { "Bola" }, t("updated"), l("steps").toInt(),
             l("sitMin").toInt(), dv("km") ?: 0.0, l("screenMs"), l("unlocks").toInt(), apps, dv("lat"), dv("lon"), t("locAt"), track,
             f.optJSONObject("tracking")?.optBoolean("booleanValue") ?: false,
-            l("age").toInt(), l("active").toInt(), t("sosAt"), s("avatar"), s("ver"), gb("usage"), gb("overlay"), gb("admin"))
+            l("age").toInt(), l("active").toInt(), t("sosAt"), s("avatar"), l("week").toInt(), s("ver"), gb("usage"), gb("overlay"), gb("admin"))
     }
 
     // ---------------- Bola ----------------
@@ -379,6 +379,7 @@ object Family {
             .put("active", int(p.getInt("active_$key", 0).toLong()))
             .put("ver", str(Updater.currentVersion(c)))
             .put("avatar", str(Avatar.forUpload(c)))
+            .put("week", int(Fitness.weekSteps(c).toLong()))
             .put("guard", map(JSONObject()
                 .put("usage", bool(UsageHelper.hasAccess(c)))
                 .put("overlay", bool(android.provider.Settings.canDrawOverlays(c)))
