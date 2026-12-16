@@ -1,3 +1,8 @@
+## v1.9 — Avatarka
+
+- Avatarka tanlash: 20 ta tayyor avatar yoki galereyadan rasm (profil kartasidagi rasmni bosing).
+- Farzandning avatarkasi ota-ona telefonida ham ko'rinadi.
+
 ## v1.8
 
 - Ota-ona farzandni oiladan chiqarishi mumkin: ro'yxatdan o'chadi, bolaning telefoni o'zi uziladi va cheklovlar olib tashlanadi.

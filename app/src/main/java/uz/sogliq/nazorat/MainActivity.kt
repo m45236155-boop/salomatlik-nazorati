@@ -929,7 +929,7 @@ class MainActivity : Activity() {
         val c = card()
         if (pr == null) {
             c.orientation = LinearLayout.HORIZONTAL; c.gravity = Gravity.CENTER_VERTICAL
-            c.addView(iconBadge(R.drawable.ic_user, Ui.GREEN, Ui.TINT_GREEN))
+            c.addView(Avatar.view(this, Avatar.get(this), "", 44).apply { setOnClickListener { avatarDialog() } }, LinearLayout.LayoutParams(dp(44), dp(44)))
             c.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0)
                 addView(text("Profilingizni to'ldiring", 14.5f, Ui.TEXT, true))
@@ -940,6 +940,8 @@ class MainActivity : Activity() {
             return c
         }
         val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        top.addView(Avatar.view(this, Avatar.get(this), pr.name, 52).apply { setOnClickListener { avatarDialog() } },
+            LinearLayout.LayoutParams(dp(52), dp(52)).apply { rightMargin = dp(12) })
         top.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(text("${pr.name.ifBlank { "Mening profilim" }}, ${pr.age} yosh", 16f, Ui.TEXT, true))
@@ -980,6 +982,40 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(6) })
         })
         return c
+    }
+
+    private val REQ_AVATAR = 41
+
+    /** Avatarka tanlash: tayyor to'plam yoki galereyadan rasm. */
+    private fun avatarDialog() {
+        val grid = android.widget.GridLayout(this).apply { columnCount = 5; setPadding(dp(16), dp(8), dp(16), dp(4)) }
+        var dlg: android.app.AlertDialog? = null
+        Avatar.PRESETS.forEachIndexed { i, _ ->
+            grid.addView(Avatar.view(this, "e:$i", "", 48).apply {
+                setOnClickListener {
+                    Avatar.setPreset(this@MainActivity, i); dlg?.dismiss(); render()
+                    if (Family.role(this@MainActivity) == "child") Thread { try { Family.push(this@MainActivity) } catch (e: Exception) { } }.start()
+                }
+            }, android.widget.GridLayout.LayoutParams().apply { width = dp(48); height = dp(48); setMargins(dp(5), dp(5), dp(5), dp(5)) })
+        }
+        dlg = android.app.AlertDialog.Builder(this).setTitle("Avatarka tanlang").setView(ScrollView(this).apply { addView(grid) })
+            .setPositiveButton("Galereyadan rasm") { _, _ ->
+                try { startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE), REQ_AVATAR) }
+                catch (e: Exception) { Toast.makeText(this, "Galereya ochilmadi", Toast.LENGTH_SHORT).show() }
+            }
+            .setNegativeButton("Bekor", null).show()
+    }
+
+    @Deprecated("eski API")
+    override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(req, res, data)
+        if (req != REQ_AVATAR || res != RESULT_OK) return
+        val uri = data?.data ?: return
+        Thread {
+            val ok = try { Avatar.setImage(this, uri) } catch (e: Exception) { false }
+            if (ok && Family.role(this) == "child") try { Family.push(this) } catch (e: Exception) { }
+            runOnUiThread { if (!ok) Toast.makeText(this, "Rasmni ochib bo'lmadi", Toast.LENGTH_SHORT).show(); render() }
+        }.start()
     }
 
     private fun fmtKg(v: Float) = if (v % 1f == 0f) v.toInt().toString() else "%.1f".format(v)
@@ -1525,7 +1561,8 @@ class MainActivity : Activity() {
                 val c = card()
                 c.addView(LinearLayout(this).apply {
                     gravity = Gravity.CENTER_VERTICAL
-                    addView(iconBadge(R.drawable.ic_link, Ui.GREEN, Ui.TINT_GREEN, 44))
+                    addView(Avatar.view(this@MainActivity, Avatar.get(this@MainActivity), p.getString("fam_name", "") ?: "", 44).apply {
+                        setOnClickListener { avatarDialog() } }, LinearLayout.LayoutParams(dp(44), dp(44)))
                     addView(LinearLayout(context).apply {
                         orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0)
                         addView(text("Ota-ona bilan ulangan", 16f, Ui.TEXT, true))
@@ -1630,9 +1667,7 @@ class MainActivity : Activity() {
         val now = System.currentTimeMillis()
         list.forEachIndexed { i, ch ->
             val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
-            row.addView(text(ch.name.take(1).uppercase(), 16f, Color.WHITE, true).apply {
-                gravity = Gravity.CENTER; background = Ui.gradient(Ui.HEADERS[4], dp(12).toFloat())
-            }, LinearLayout.LayoutParams(dp(38), dp(38)))
+            row.addView(Avatar.view(this, ch.avatar, ch.name, 38), LinearLayout.LayoutParams(dp(38), dp(38)))
             val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
             col.addView(text(ch.name + if (ch.age > 0) "  •  ${ch.age} yosh" else "", 14.5f, Ui.TEXT, true))
             val lim = Health.screenLimitForAge(ch.age)
@@ -1717,9 +1752,7 @@ class MainActivity : Activity() {
         val c = card()
         c.addView(LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            addView(text(ch.name.take(1).uppercase(), 18f, Color.WHITE, true).apply {
-                gravity = Gravity.CENTER; background = Ui.gradient(Ui.HEADERS[4], dp(14).toFloat())
-            }, LinearLayout.LayoutParams(dp(44), dp(44)))
+            addView(Avatar.view(this@MainActivity, ch.avatar, ch.name, 44), LinearLayout.LayoutParams(dp(44), dp(44)))
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0)
                 addView(text(ch.name + if (ch.age > 0) ", ${ch.age} yosh" else "", 17f, Ui.TEXT, true))
