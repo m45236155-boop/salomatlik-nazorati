@@ -1786,6 +1786,8 @@ class MainActivity : Activity() {
             if (stale) chip(ago(ch.updated), Ui.RED, Ui.TINT_ORANGE)
             col.addView(chips)
             row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(text("⋮", 22f, Ui.MUTED, true).apply { setPadding(dp(12), 0, dp(2), 0); setOnClickListener { childMenu(ch) } })
+            row.setOnLongClickListener { childMenu(ch); true }
             c.addView(row)
             if (i < list.size - 1) c.addView(View(this).apply { setBackgroundColor(Ui.LINE) }, lp(h = 1))
         }
@@ -1854,6 +1856,23 @@ class MainActivity : Activity() {
         return c
     }
 
+    private fun childMenu(ch: Family.Child) {
+        android.app.AlertDialog.Builder(this).setTitle(ch.name)
+            .setItems(arrayOf("🗑  Oiladan o'chirish")) { _, _ -> confirmRemoveChild(ch) }
+            .setNegativeButton("Yopish", null).show()
+    }
+
+    private fun confirmRemoveChild(ch: Family.Child) {
+        android.app.AlertDialog.Builder(this).setTitle("${ch.name} oiladan o'chirilsinmi?")
+            .setMessage("Uning ma'lumotlari ro'yxatdan o'chadi, telefonidagi ilova oiladan uziladi va cheklovlar olib tashlanadi. Keyin qayta ulash uchun kodni yana kiritish kerak bo'ladi.")
+            .setPositiveButton("O'chirish") { _, _ ->
+                Thread {
+                    val err = try { Family.removeChild(this, ch.uid); null } catch (e: Exception) { e.message }
+                    runOnUiThread { Toast.makeText(this, err ?: "${ch.name} oiladan o'chirildi", Toast.LENGTH_LONG).show(); render() }
+                }.start()
+            }.setNegativeButton("Yo'q", null).show()
+    }
+
     private fun childCard(ch: Family.Child): View {
         val c = card()
         c.addView(LinearLayout(this).apply {
@@ -1865,6 +1884,10 @@ class MainActivity : Activity() {
                 addView(text("Yangilangan: ${ago(ch.updated)}", 12f, if (System.currentTimeMillis() - ch.updated > 3_600_000L) Ui.RED else Ui.MUTED))
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             if (!ch.tracking) addView(pill("kuzatuv o'chiq", Ui.RED, Ui.TINT_ORANGE))
+            addView(text("⋮", 24f, Ui.MUTED, true).apply {
+                gravity = Gravity.CENTER; setPadding(dp(12), 0, dp(4), 0)
+                setOnClickListener { childMenu(ch) }
+            })
         })
         // ko'rsatkichlar
         val grid = LinearLayout(this).apply { setPadding(0, dp(12), 0, 0) }
@@ -1922,19 +1945,11 @@ class MainActivity : Activity() {
             }
         })
 
-        c.addView(text("Oiladan chiqarish", 13f, Ui.MUTED, true).apply {
-            setPadding(dp(4), dp(8), 0, 0)
-            setOnClickListener {
-                android.app.AlertDialog.Builder(this@MainActivity).setTitle("${ch.name} oiladan chiqarilsinmi?")
-                    .setMessage("Uning ma'lumotlari ro'yxatdan o'chadi, telefonidagi ilova oiladan uziladi va cheklovlar olib tashlanadi. Keyin qayta ulash uchun kodni yana kiritish kerak bo'ladi.")
-                    .setPositiveButton("Chiqarish") { _, _ ->
-                        Thread {
-                            val err = try { Family.removeChild(this@MainActivity, ch.uid); null } catch (e: Exception) { e.message }
-                            runOnUiThread { Toast.makeText(this@MainActivity, err ?: "${ch.name} oiladan chiqarildi", Toast.LENGTH_LONG).show(); render() }
-                        }.start()
-                    }.setNegativeButton("Yo'q", null).show()
-            }
-        })
+        c.addView(text("🗑  Bolani oiladan o'chirish", 14f, Ui.RED, true).apply {
+            gravity = Gravity.CENTER; setPadding(dp(10), dp(12), dp(10), dp(12))
+            background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(Ui.TINT_ORANGE); setStroke(dp(1), Ui.RED) }
+            setOnClickListener { confirmRemoveChild(ch) }
+        }, lp(t = dp(12)))
 
         // ilovalar
         if (ch.apps.isNotEmpty()) {

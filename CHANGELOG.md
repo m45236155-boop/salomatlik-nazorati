@@ -1,3 +1,7 @@
+## v2.0.2
+
+- Bolani oiladan o'chirish ko'zga ko'rinarli qilindi: farzand kartasida qizil "Bolani oiladan o'chirish" tugmasi, ism yonida ⋮ menyu, ro'yxatda bolani bosib turish.
+
 ## v2.0.1
 
 - Avatarka ko'zga ko'rinarliroq: profil rasmida 📷 belgisi, profilni tahrirlash oynasida "Avatarkani tanlash" tugmasi.
