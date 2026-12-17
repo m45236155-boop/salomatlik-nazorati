@@ -135,6 +135,10 @@ class MainActivity : Activity() {
         if (p.getBoolean("upd_pending", false) && packageManager.canRequestPackageInstalls()) {
             p.edit().putBoolean("upd_pending", false).apply(); Updater.updateNow(this) { render() }
         }
+        if (p.getBoolean("on", false) && !TrackerService.alive(this)) {
+            TrackerService.start(this)
+            p.edit().putLong("tick_at", System.currentTimeMillis()).apply()
+        }
         familyMaps.forEach { it.onResume() }; map?.onResume(); myLoc?.enableMyLocation(); handler.post(refresher); render() }
     override fun onPause() { super.onPause(); familyMaps.forEach { it.onPause() }; map?.onPause(); myLoc?.disableMyLocation(); handler.removeCallbacks(refresher) }
 
@@ -283,6 +287,27 @@ class MainActivity : Activity() {
     private fun hint(t: String) = text(t, 12.5f, Ui.MUTED).apply { setPadding(dp(6), dp(4), dp(6), dp(8)); setLineSpacing(0f, 1.15f) }
 
     // ---------------- 1. Salomatlik ----------------
+    /** Eslatmalar kelmay qolishining sabablari va bir bosishda tuzatish. */
+    private fun reminderProblemsCard(): View? {
+        val pr = Reminders.problems(this).filter { it != "dead" }
+        if (pr.isEmpty()) return null
+        val c = card().apply { background = Ui.rounded(Ui.TINT_ORANGE, dp(22).toFloat()) }
+        c.addView(text("🔔 Eslatmalar kelmasligi mumkin", 15.5f, Ui.RED, true))
+        fun fix(t: String, d: String, f: () -> Unit) {
+            c.addView(text(d, 12.5f, Ui.TEXT).apply { setPadding(0, dp(6), 0, dp(4)); setLineSpacing(0f, 1.15f) })
+            c.addView(pill(t, Color.WHITE, Ui.RED).apply { textSize = 13.5f; setPadding(dp(14), dp(8), dp(14), dp(8)); setOnClickListener { f() } }, lp(LinearLayout.LayoutParams.WRAP_CONTENT, b = dp(4)))
+        }
+        if ("notif" in pr) fix("Bildirishnomalarni yoqish", "Ilova bildirishnomalari o'chirilgan.") {
+            try { startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) }
+            catch (e: Exception) { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+        }
+        if ("battery" in pr) fix("Cheklovsiz qilish", "Telefon batareyani tejash uchun ilovani to'xtatib qo'yadi, shunda eslatmalar kelmaydi. \"Cheklovsiz\" ga ruxsat bering.") {
+            try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
+            catch (e: Exception) { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+        }
+        return c
+    }
+
     private fun healthView(start: Long): View {
         val p = Store.prefs(this)
         val key = Store.dayKey(start + 1000)
@@ -295,6 +320,7 @@ class MainActivity : Activity() {
         Updater.available?.let { rel -> body.addView(updateCard(rel), lp(b = dp(12))) }
         val pr = Health.profile(this)
         if (Family.role(this) == "child" && dayOffset == 0) body.addView(sosButton(), lp(b = dp(12)))
+        if (dayOffset == 0 && on) reminderProblemsCard()?.let { body.addView(it, lp(b = dp(12))) }
         body.addView(profileCard(pr), lp(b = dp(12)))
 
         // qadam halqasi

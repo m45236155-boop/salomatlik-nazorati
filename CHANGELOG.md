@@ -1,3 +1,9 @@
+## v2.1.1
+
+- Eslatmalar endi har doim bildirishnoma sifatida ham chiqadi: ba'zi telefonlar (Xiaomi, Redmi va boshqalar) to'liq ekran oynasini jim bloklagani uchun eslatma ko'rinmay qolardi.
+- Tizim kuzatuv xizmatini to'xtatib qo'ysa, ilova ochilganda va har soatda u qayta ishga tushadi.
+- "Salomatlik" sahifasida ogohlantirish chiqadi: bildirishnomalar o'chiq yoki batareya tejash ilovani to'xtatayotgan bo'lsa, bir bosishda tuzatish mumkin.
+
 ## v2.1 — Mashqlar animatsiyasi
 
 - Har bir mashq endi harakatlanuvchi odamcha bilan ko'rsatiladi: yoga, bel va bo'yin, ofis va kuch mashqlari (25 xil harakat).

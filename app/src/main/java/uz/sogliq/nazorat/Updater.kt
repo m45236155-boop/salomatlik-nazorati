@@ -218,6 +218,7 @@ class InstallReceiver : BroadcastReceiver() {
 /** Fon rejimida har soatda yangi versiyani tekshiradi (ilova yopiq bo'lsa ham). */
 class UpdateJob : android.app.job.JobService() {
     override fun onStartJob(p: android.app.job.JobParameters): Boolean {
+        try { TrackerService.revive(this) } catch (e: Exception) { }
         Updater.check(this) { jobFinished(p, false) }
         return true
     }

@@ -16,6 +16,18 @@ import android.provider.Settings
  */
 object Reminders {
 
+    /** Eslatmalar ishlashiga xalaqit beradigan sozlamalar (bo'sh ro'yxat = hammasi joyida). */
+    fun problems(c: Context): List<String> {
+        val out = mutableListOf<String>()
+        val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!nm.areNotificationsEnabled() || nm.getNotificationChannel(TrackerService.CH_ALERT)?.importance == NotificationManager.IMPORTANCE_NONE)
+            out.add("notif")
+        val pm = c.getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (!pm.isIgnoringBatteryOptimizations(c.packageName)) out.add("battery")
+        if (Store.prefs(c).getBoolean("on", false) && !TrackerService.alive(c)) out.add("dead")
+        return out
+    }
+
     fun strongEnabled(c: Context) = Store.prefs(c).getBoolean("strong_on", true)
 
     fun fire(c: Context, kind: String, idle: Int, title: String, text: String, strong: Boolean = true) {
@@ -25,12 +37,14 @@ object Reminders {
         val interactive = (c.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
         val canPopup = strong && strongEnabled(c) && Settings.canDrawOverlays(c)
         if (kind == ReminderActivity.SIT && canPopup) p.edit().putLong("sit_popup", System.currentTimeMillis()).apply()
+        // Bildirishnoma doim chiqadi: ba'zi telefonlar (Xiaomi, Redmi va boshqalar) fondan oyna ochishni
+        // jim bloklaydi, shunda eslatma umuman ko'rinmay qolardi. To'liq ekran ochilsa, u bildirishnomani o'zi yopadi.
+        notify(c, kind, idle, title, text, intent)
         if (canPopup && interactive) {
-            try { c.startActivity(intent); return } catch (e: Exception) { }
+            try { c.startActivity(intent) } catch (e: Exception) { }
         }
         if (canPopup && !interactive)
             p.edit().putString("pending_reminder", kind).putInt("pending_idle", idle).putLong("pending_at", System.currentTimeMillis()).apply()
-        notify(c, kind, idle, title, text, intent)
     }
 
     /** Qulf ochildi: kutib turgan eslatma (1 soatdan eski bo'lmasa) to'liq ekranda chiqadi. */

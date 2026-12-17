@@ -190,6 +190,7 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
     private fun minuteTick() {
         val now = System.currentTimeMillis()
         val p = Store.prefs(this)
+        p.edit().putLong("tick_at", now).apply()
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val sitMin = p.getInt("sitMin", 30)
         val idle = (now - lastMove) / 60_000
@@ -336,6 +337,13 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
                 c.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
             if (!ok) return false
             return try { c.startForegroundService(Intent(c, TrackerService::class.java)); true } catch (e: Exception) { false }
+        }
+        /** Xizmat so'nggi 5 daqiqada ishlaganmi (eslatmalar shu xizmatdan chiqadi). */
+        fun alive(c: Context) = System.currentTimeMillis() - Store.prefs(c).getLong("tick_at", 0L) < 5 * 60_000L
+
+        /** Kuzatuv yoqilgan, lekin xizmatni tizim to'xtatib qo'ygan bo'lsa — qayta ishga tushiradi. */
+        fun revive(c: Context) {
+            if (Store.prefs(c).getBoolean("on", false) && !alive(c)) start(c)
         }
         fun stop(c: Context) {
             Store.prefs(c).edit().putBoolean("on", false).apply()
