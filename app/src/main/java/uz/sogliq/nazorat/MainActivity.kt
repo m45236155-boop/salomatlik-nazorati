@@ -932,7 +932,7 @@ class MainActivity : Activity() {
         val c = card()
         if (pr == null) {
             c.orientation = LinearLayout.HORIZONTAL; c.gravity = Gravity.CENTER_VERTICAL
-            c.addView(Avatar.view(this, Avatar.get(this), "", 44).apply { setOnClickListener { avatarDialog() } }, LinearLayout.LayoutParams(dp(44), dp(44)))
+            c.addView(avatarWithBadge(Avatar.get(this), "", 48), LinearLayout.LayoutParams(dp(52), dp(52)))
             c.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0)
                 addView(text("Profilingizni to'ldiring", 14.5f, Ui.TEXT, true))
@@ -943,8 +943,7 @@ class MainActivity : Activity() {
             return c
         }
         val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        top.addView(Avatar.view(this, Avatar.get(this), pr.name, 52).apply { setOnClickListener { avatarDialog() } },
-            LinearLayout.LayoutParams(dp(52), dp(52)).apply { rightMargin = dp(12) })
+        top.addView(avatarWithBadge(Avatar.get(this), pr.name, 56), LinearLayout.LayoutParams(dp(60), dp(60)).apply { rightMargin = dp(12) })
         top.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(text("${pr.name.ifBlank { "Mening profilim" }}, ${pr.age} yosh", 16f, Ui.TEXT, true))
@@ -988,6 +987,17 @@ class MainActivity : Activity() {
     }
 
     private val REQ_AVATAR = 41
+
+    /** Avatar + pastki burchakda kamera belgisi: bosilsa tanlash oynasi ochiladi. */
+    private fun avatarWithBadge(spec: String, name: String, size: Int): View = FrameLayout(this).apply {
+        addView(Avatar.view(this@MainActivity, spec, name, size), FrameLayout.LayoutParams(dp(size), dp(size)))
+        addView(text("📷", 11f).apply {
+            gravity = Gravity.CENTER
+            background = android.graphics.drawable.GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(11).toFloat(); setStroke(dp(1), Ui.LINE) }
+            elevation = dp(2).toFloat()
+        }, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.END or Gravity.BOTTOM))
+        setOnClickListener { avatarDialog() }
+    }
 
     /** Avatarka tanlash: tayyor to'plam yoki galereyadan rasm. */
     private fun avatarDialog() {
@@ -1043,6 +1053,9 @@ class MainActivity : Activity() {
             adapter = android.widget.ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, Health.PROFESSIONS)
             setSelection(pr?.profession ?: 0)
         }
+        box.addView(text("📷  Avatarkani tanlash", 15f, Ui.GREEN, true).apply {
+            setPadding(dp(4), dp(10), 0, dp(10)); setOnClickListener { avatarDialog() }
+        })
         box.addView(name); box.addView(year); box.addView(h); box.addView(w); box.addView(sex)
         box.addView(text("Kasbingiz", 12f, Ui.MUTED).apply { setPadding(dp(4), dp(10), 0, 0) }); box.addView(job)
         android.app.AlertDialog.Builder(this)

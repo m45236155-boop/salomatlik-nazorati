@@ -1,3 +1,7 @@
+## v2.0.1
+
+- Avatarka ko'zga ko'rinarliroq: profil rasmida 📷 belgisi, profilni tahrirlash oynasida "Avatarkani tanlash" tugmasi.
+
 ## v2.0 — Fitnes va yoga
 
 - Yangi "Fitnes" bo'limi: ertalabki yoga, bel va bo'yin, ofisda 5 daqiqa, uyda kuch mashqlari, 1 daqiqalik nafas.
