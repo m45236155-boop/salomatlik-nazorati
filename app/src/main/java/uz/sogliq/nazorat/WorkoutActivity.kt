@@ -39,6 +39,8 @@ class WorkoutActivity : Activity() {
     private lateinit var pauseB: TextView
     private lateinit var stepT: TextView
     private lateinit var bubble: FrameLayout
+    private lateinit var pose: PoseView
+    private lateinit var cue: TextView
 
     private val tick = object : Runnable {
         override fun run() {
@@ -72,10 +74,18 @@ class WorkoutActivity : Activity() {
         progress = View(this).apply { background = Ui.rounded(Color.WHITE, dp(3).toFloat()) }
         bar.addView(progress, FrameLayout.LayoutParams(0, FrameLayout.LayoutParams.MATCH_PARENT))
         root.addView(bar, lp(h = dp(6), t = dp(12)))
-        bubble = FrameLayout(this).apply { background = Ui.rounded(Color.parseColor("#1FFFFFFF"), dp(110).toFloat()) }
+        bubble = FrameLayout(this).apply { background = Ui.rounded(Color.parseColor("#22FFFFFF"), dp(30).toFloat()) }
         bigEmoji = text("", 96f).apply { gravity = Gravity.CENTER }
         bubble.addView(bigEmoji, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        root.addView(bubble, LinearLayout.LayoutParams(dp(210), dp(210)).apply { topMargin = dp(28) })
+        pose = PoseView(this)
+        bubble.addView(pose, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply { topMargin = dp(34) })
+        cue = text("", 13f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER; setPadding(dp(12), dp(4), dp(12), dp(5))
+            background = Ui.rounded(Color.parseColor("#33000000"), dp(14).toFloat())
+        }
+        bubble.addView(cue, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply { topMargin = dp(12) })
+        pose.onCue = { cue.text = it }
+        root.addView(bubble, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(236)).apply { topMargin = dp(20) })
         title = text("", 26f, Color.WHITE, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(20), 0, 0) }
         root.addView(title)
         how = text("", 15.5f, Color.parseColor("#EBFFFFFF")).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0); setLineSpacing(0f, 1.2f) }
@@ -92,7 +102,7 @@ class WorkoutActivity : Activity() {
             ctr.addView(this, LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, weight).apply { setMargins(dp(5), 0, dp(5), 0) })
         }
         btn("⏮", false, 1f) { if (idx > 0) { idx--; start() } else start() }
-        pauseB = btn("⏸  Pauza", true, 2f) { paused = !paused; show() }
+        pauseB = btn("⏸  Pauza", true, 2f) { paused = !paused; pose.paused = paused; show() }
         btn("⏭", false, 1f) { next() }
         root.addView(ctr, lp())
         nextT = text("", 12.5f, Color.parseColor("#CCFFFFFF")).apply { gravity = Gravity.CENTER; setPadding(0, dp(12), 0, 0) }
@@ -104,6 +114,13 @@ class WorkoutActivity : Activity() {
 
     private fun start() {
         left = w.steps[idx].seconds
+        val s = w.steps[idx]
+        val a = if (s.rest) null else Poses.forStep(s.name)
+        pose.anim = a
+        pose.visibility = if (a != null) View.VISIBLE else View.GONE
+        cue.visibility = if (a != null) View.VISIBLE else View.GONE
+        bigEmoji.visibility = if (a != null) View.GONE else View.VISIBLE
+        if (a != null) { cue.text = a.cues[0]; pose.paused = paused }
         vibrate(); beep(ToneGenerator.TONE_PROP_ACK, 150)
         show()
     }
@@ -137,7 +154,7 @@ class WorkoutActivity : Activity() {
             else -> "Sekin chiqaring…" to 1.35f - 0.35f * (t - 7) / 6f
         }
         how.text = txt
-        bubble.animate().scaleX(scale).scaleY(scale).setDuration(900).start()
+        if (pose.anim == null) bubble.animate().scaleX(scale).scaleY(scale).setDuration(900).start()
         if (t == 0 || t == 4 || t == 8) vibrate(40)
     }
 
@@ -145,6 +162,7 @@ class WorkoutActivity : Activity() {
         h.removeCallbacks(tick)
         Fitness.done(this, w, elapsed)
         beep(ToneGenerator.TONE_CDMA_CONFIRM, 400); vibrate(300)
+        pose.anim = null; pose.visibility = View.GONE; cue.visibility = View.GONE; bigEmoji.visibility = View.VISIBLE
         bigEmoji.text = "🎉"; title.text = "Barakalla!"
         how.text = "${w.title} bajarildi • ${(elapsed + 30) / 60} daqiqa\n+${if (w.id == "breath") 5 else 10} ⭐  •  seriya: ${Fitness.streak(this)} kun"
         counter.text = ""; nextT.text = ""

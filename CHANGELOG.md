@@ -1,3 +1,9 @@
+## v2.1 — Mashqlar animatsiyasi
+
+- Har bir mashq endi harakatlanuvchi odamcha bilan ko'rsatiladi: yoga, bel va bo'yin, ofis va kuch mashqlari (25 xil harakat).
+- Animatsiya ustida qisqa ko'rsatma: "Pastga… / Yuqoriga…", "Nafas oling…" va hokazo.
+- Animatsiya ilovaning o'zida chiziladi: internet kerak emas, ilova hajmi deyarli o'zgarmadi. Pauza bosilganda animatsiya ham to'xtaydi.
+
 ## v2.0.2
 
 - Bolani oiladan o'chirish ko'zga ko'rinarli qilindi: farzand kartasida qizil "Bolani oiladan o'chirish" tugmasi, ism yonida ⋮ menyu, ro'yxatda bolani bosib turish.

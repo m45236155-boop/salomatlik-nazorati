@@ -19,8 +19,8 @@ android {
         applicationId = "uz.sogliq.nazorat"
         minSdk = 26
         targetSdk = 34
-        versionCode = 21
-        versionName = "2.0.2"
+        versionCode = 22
+        versionName = "2.1"
     }
     signingConfigs {
         create("release") {
