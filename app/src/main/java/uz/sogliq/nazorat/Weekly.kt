@@ -13,18 +13,20 @@ object Weekly {
         val today = Store.dayStart(System.currentTimeMillis())
         val days = (6 downTo 0).map { today - it * 86_400_000L }
         val keys = days.map { Store.dayKey(it + 1000) }
-        val goal = p.getInt("goal", 10_000)
-        val steps = keys.map { p.getInt("steps_$it", 0) }
+        val goal = Store.goal(c)
+        // o'rtacha faqat ma'lumot bor kunlar bo'yicha: ilova yangi o'rnatilgan bo'lsa, bo'sh kunlar natijani buzmasin
+        val used = keys.filter { k -> listOf("steps_", "sit_", "water_").any { p.contains(it + k) } }.ifEmpty { listOf(keys.last()) }
+        val steps = used.map { p.getInt("steps_$it", 0) }
         val sleeps = days.mapNotNull { Sleep.night(c, it)?.ms }
         return Summary(
             steps.average().toInt(),
             keys.sumOf { p.getInt("active_$it", 0) },
             if (pr?.isChild == true) 420 else 150,
-            keys.map { p.getInt("water_$it", 0) }.average().toFloat(),
+            used.map { p.getInt("water_$it", 0) }.average().toFloat(),
             Health.waterGlasses(pr),
             if (sleeps.isEmpty()) null else sleeps.average().toLong(),
             steps.count { it >= goal },
-            keys.map { p.getInt("sit_$it", 0) }.average().toInt(),
+            used.map { p.getInt("sit_$it", 0) }.average().toInt(),
         )
     }
 

@@ -7,13 +7,11 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
-import android.os.CountDownTimer
 import android.view.Gravity
 import android.view.View
-import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.TextView
+import android.widget.ScrollView
 import uz.sogliq.nazorat.Ui.dp
 import uz.sogliq.nazorat.Ui.lp
 import uz.sogliq.nazorat.Ui.text
@@ -24,12 +22,9 @@ import uz.sogliq.nazorat.Ui.text
  */
 class ReminderActivity : Activity() {
 
-    private var timer: CountDownTimer? = null
-
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true) }
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.statusBarColor = Color.TRANSPARENT
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
         show(intent)
@@ -38,9 +33,8 @@ class ReminderActivity : Activity() {
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); show(i) }
 
     private fun show(i: Intent) {
-        timer?.cancel()
         val kind = i.getStringExtra(KIND) ?: WATER
-        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(NID)
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(nid(kind))
         Store.prefs(this).edit().remove("pending_reminder").apply()
         val p = Store.prefs(this)
         val pr = Health.profile(this)
@@ -80,17 +74,24 @@ class ReminderActivity : Activity() {
             background = Ui.gradient(colors).apply { orientation = android.graphics.drawable.GradientDrawable.Orientation.TL_BR }
             setPadding(dp(28), dp(56), dp(28), dp(30))
         }
-        root.addView(text("${tf.format(java.util.Date())}${if (Schedule.atWork(this)) " • Ish vaqti" else ""}", 14f, Color.parseColor("#D9FFFFFF")))
-        root.addView(text(emoji, 84f).apply { gravity = Gravity.CENTER; setPadding(0, dp(24), 0, 0) })
+        root.addView(text("${tf.format(java.util.Date())}${if (Schedule.atWork(this)) " • Ish vaqti" else ""}", 14f, Color.WHITE))
+        root.addView(text(emoji, if (kind == SIT) 54f else 84f).apply { gravity = Gravity.CENTER; setPadding(0, dp(24), 0, 0) })
         root.addView(text(title, 27f, Color.WHITE, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(12), 0, 0) })
         root.addView(text(body, 16f, Color.parseColor("#EBFFFFFF")).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, 0); setLineSpacing(0f, 1.2f) })
-        val big = text(if (pct >= 0) "$pct%" else "", 34f, Color.WHITE, true).apply { gravity = Gravity.CENTER }
         if (pct >= 0) {
             val ring = FrameLayout(this)
             ring.addView(RingView(this, pct / 100f, "", "", 1f, intArrayOf(Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE), 12f).apply { alpha = 0.95f })
-            ring.addView(big, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            ring.addView(text("$pct%", 34f, Color.WHITE, true).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
             root.addView(ring, LinearLayout.LayoutParams(dp(150), dp(150)).apply { topMargin = dp(24) })
-        } else root.addView(big.apply { textSize = 64f }, lp(t = dp(20)))
+        }
+        // o'tirib qolganda: qaysi mashq taklif qilinayotgani darrov ko'rinadi
+        val exs = Guide.forProfession(pr?.profession ?: 10).exercises
+        val exI = (System.currentTimeMillis() / 60_000 % exs.size).toInt()
+        val ex = exs[exI]
+        if (kind == SIT) Poses.forStep(ex.name)?.let { a ->
+            root.addView(PoseView(this).apply { anim = a; background = Ui.rounded(Color.WHITE, dp(24).toFloat()) },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(190)).apply { topMargin = dp(18) })
+        }
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
         fun button(t: String, primary: Boolean, onClick: () -> Unit) = text(t, 16f, if (primary) colors[0] else Color.WHITE, true).apply {
@@ -106,10 +107,10 @@ class ReminderActivity : Activity() {
                 root.addView(button("10 daqiqadan keyin eslat", false) { snooze(this, WATER, 10); finish() }, lp(t = dp(10)))
             }
             else -> {
-                val ex = Guide.forProfession(pr?.profession ?: 10).exercises.let { it[(System.currentTimeMillis() / 60_000 % it.size).toInt()] }
-                root.addView(button(if (kind == SIT) "▶  1 daqiqalik mashq: ${ex.name}" else "▶  Hozir yuraman", true) {
+                root.addView(button(if (kind == SIT) "▶  Mashqni boshlash: ${ex.name}" else "▶  Hozir yuraman", true) {
                     moved(this)
-                    if (kind == SIT) exercise(big, body, ex) else finish()
+                    if (kind == SIT) WorkoutActivity.openJob(this, exI)
+                    finish()
                 }, lp())
                 root.addView(button(if (kind == SIT) "Turdim, rahmat" else "30 daqiqadan keyin eslat", false) {
                     if (kind == SIT) moved(this) else snooze(this, ACTIVE, 30)
@@ -117,28 +118,18 @@ class ReminderActivity : Activity() {
                 }, lp(t = dp(10)))
             }
         }
-        root.addView(text("Eslatmalarni Salomatlik → \"Ish jadvali\" bo'limida sozlash mumkin", 11.5f, Color.parseColor("#BFFFFFFF")).apply {
+        root.addView(text("Eslatmalarni Asosiy → ⚙ Sozlamalar bo'limida sozlash mumkin", 11.5f, Color.WHITE).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(14), 0, 0)
         })
-        setContentView(root)
+        // kichik ekran yoki katta shriftda tugmalar kesilib qolmasin
+        setContentView(ScrollView(this).apply { isFillViewport = true; addView(root) })
     }
-
-    private fun exercise(big: TextView, body: String, ex: Guide.Exercise) {
-        val secs = ex.seconds.coerceAtMost(60)
-        timer?.cancel()
-        timer = object : CountDownTimer(secs * 1000L, 1000L) {
-            override fun onTick(ms: Long) { big.textSize = 64f; big.text = "${(ms + 999) / 1000}" }
-            override fun onFinish() { big.textSize = 34f; big.text = "Barakalla! ✅"; big.postDelayed({ if (!isFinishing) finish() }, 1500) }
-        }.start()
-        Toast.makeText(this, ex.how, Toast.LENGTH_LONG).show()
-    }
-
-    override fun onDestroy() { timer?.cancel(); super.onDestroy() }
 
     companion object {
         const val KIND = "kind"
         const val WATER = "water"; const val SIT = "sit"; const val ACTIVE = "active"
-        const val NID = 7
+        /** Har bir eslatma turining o'z bildirishnomasi: biri ikkinchisini o'chirib yubormaydi. */
+        fun nid(kind: String) = when (kind) { WATER -> 7; SIT -> 31; else -> 32 }
 
         fun snooze(c: Context, kind: String, min: Int) =
             Store.prefs(c).edit().putLong("snooze_$kind", System.currentTimeMillis() + min * 60_000L).apply()
@@ -149,5 +140,3 @@ class ReminderActivity : Activity() {
         fun moved(c: Context) = Store.prefs(c).edit().putLong("moved_at", System.currentTimeMillis()).apply()
     }
 }
-
-private typealias Toast = android.widget.Toast

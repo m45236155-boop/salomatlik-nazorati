@@ -37,6 +37,16 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
     private var lastPoint: Store.Pt? = null
     private var stepsAtTick = -1
     private var eyeRun = 0
+    private lateinit var steps: Steps
+    private var lastTick = 0L
+    private val due = HashMap<String, Long>()
+
+    /** [min] daqiqada bir marta true. Telefon uxlab, daqiqalar tashlab ketilsa ham navbat yo'qolmaydi. */
+    private fun every(key: String, min: Int, now: Long): Boolean {
+        if (now - (due[key] ?: 0L) < min * 60_000L - 5_000L) return false
+        due[key] = now
+        return true
+    }
 
     private val tick = object : Runnable {
         override fun run() {
@@ -47,9 +57,6 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
 
     private var fgPkg: String? = null
     private var evFrom = System.currentTimeMillis() - 60_000L
-    private var usageCache: Map<String, Long> = emptyMap()
-    private var usageAt = 0L
-
     private val guard = object : Runnable {
         override fun run() {
             try { guardTick() } catch (e: Exception) { }
@@ -91,6 +98,23 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
         lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         createChannels()
         lastPoint = Store.last(this)
+        steps = Steps(Store.prefs(this))
+        // xizmat qayta ishga tushsa, "o'tirgan vaqt" noldan boshlanmasin
+        val moved = Store.prefs(this).getLong("moved_at", 0L)
+        if (System.currentTimeMillis() - moved in 0..3 * 3_600_000L) lastMove = moved
+    }
+
+    /** Xizmat turlari: joylashuv ruxsati ilova ochilgandagina to'liq ishlaydi, shuning uchun zaxira turlar ham bor. */
+    private fun goForeground(n: Notification): Boolean {
+        if (Build.VERSION.SDK_INT < 29) { startForeground(1, n); return true }
+        val loc = hasLocation(this); val act = hasActivity(this)
+        val L = ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        val tries = if (Build.VERSION.SDK_INT >= 34) {
+            val H = ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
+            listOfNotNull((L or H).takeIf { loc && act }, L.takeIf { loc }, H.takeIf { act }, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else listOf(L)
+        for (t in tries) try { startForeground(1, n, t); return true } catch (e: Exception) { }
+        return false
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -102,31 +126,28 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
             .setContentIntent(openApp())
             .setOngoing(true)
             .build()
-        try {
-            if (Build.VERSION.SDK_INT >= 29)
-                startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
-            else startForeground(1, n)
-        } catch (e: Exception) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
+        if (!goForeground(n)) { stopSelf(); return START_NOT_STICKY }
 
         Store.prefs(this).edit().putBoolean("on", true).apply()
         val stepSensor = sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
         Store.prefs(this).edit().putBoolean("has_step_sensor", stepSensor != null).apply()
+        // ruxsat keyin berilgan bo'lishi mumkin: sensor har safar qaytadan ulanadi
+        steps.save(System.currentTimeMillis()); sm.unregisterListener(this)
         stepSensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) }
         try {
             lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 20_000L, 0f, this)
-            lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 60_000L, 0f, this)
         } catch (e: Exception) { /* ruxsat yo'q yoki provayder mavjud emas */ }
+        try { lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 60_000L, 0f, this) } catch (e: Exception) { }
         if (!unlockReg) {
             registerReceiver(unlock, android.content.IntentFilter(Intent.ACTION_USER_PRESENT))
             unlockReg = true
         }
         handler.removeCallbacks(tick)
-        handler.postDelayed(tick, 60_000)
+        // uyg'otgich orqali kelgan bo'lsa (telefon uxlab, daqiqalar o'tkazib yuborilgan), darhol hisoblaymiz
+        if (lastTick > 0L && System.currentTimeMillis() - lastTick >= 60_000L) handler.post(tick) else handler.postDelayed(tick, 60_000)
         handler.removeCallbacks(guard)
         handler.postDelayed(guard, 2000)
+        WakeReceiver.schedule(this)
         return START_STICKY
     }
 
@@ -139,6 +160,7 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
         if (unlockReg) { try { unregisterReceiver(unlock) } catch (e: Exception) { }; unlockReg = false }
         handler.removeCallbacks(tick)
         handler.removeCallbacks(guard)
+        steps.save(System.currentTimeMillis())
         sm.unregisterListener(this)
         try { lm.removeUpdates(this) } catch (e: Exception) { }
         super.onDestroy()
@@ -148,14 +170,12 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
     override fun onSensorChanged(e: SensorEvent) {
         val v = e.values[0]
         val now = System.currentTimeMillis()
-        val p = Store.prefs(this)
-        val key = Store.dayKey()
-        if (!p.contains("base_$key")) p.edit().putFloat("base_$key", v).apply()
-        p.edit().putInt("steps_$key", (v - p.getFloat("base_$key", v)).toInt()).apply()
+        steps.onSensor(v, now, now - android.os.SystemClock.elapsedRealtime())
 
-        if (winSteps < 0 || now - winTime > 5 * 60_000L) { winSteps = v; winTime = now }
+        if (winSteps < 0 || v < winSteps || now - winTime > 5 * 60_000L) { winSteps = v; winTime = now }
         if (v - winSteps >= 40) {          // 5 daqiqada 40+ qadam = haqiqiy yurish
             lastMove = now
+            Store.prefs(this).edit().putLong("moved_at", now).apply()
             winSteps = v; winTime = now
         }
     }
@@ -191,15 +211,22 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
         val now = System.currentTimeMillis()
         val p = Store.prefs(this)
         p.edit().putLong("tick_at", now).apply()
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        steps.save(now)
+        // telefon uxlab qolsa, bir nechta daqiqa birdan o'tadi
+        val gap = if (lastTick > 0L) ((now - lastTick + 30_000L) / 60_000L).toInt().coerceIn(1, 60) else 1
+        lastTick = now
+        WakeReceiver.schedule(this)
+        val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
         val sitMin = p.getInt("sitMin", 30)
         val idle = (now - lastMove) / 60_000
 
-        if (idle >= 2) {
-            val k = "sit_" + Store.dayKey()
-            p.edit().putInt(k, p.getInt(k, 0) + 1).apply()
-        }
         val cal = Calendar.getInstance()
+        // uyqu "o'tirgan vaqt"ga kirmaydi: kechasi (23–7) faqat telefon ishlatilayotgan yoki smena paytida sanaladi
+        val awake = cal.get(Calendar.HOUR_OF_DAY) in 7..22 || pm.isInteractive || Schedule.atWork(this, now)
+        if (idle >= 2 && awake) {
+            val k = "sit_" + Store.dayKey()
+            p.edit().putInt(k, p.getInt(k, 0) + minOf(gap, idle.toInt())).apply()
+        }
         val hm = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
         val dk = Store.dayKey()
         if (cal.get(Calendar.DAY_OF_WEEK) == Calendar.SUNDAY && hm >= 19 * 60 && !p.getBoolean("wrep_$dk", false)) {
@@ -210,23 +237,25 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
             p.edit().putBoolean("rep_$dk", true).apply()
             eveningReport(p, dk)
         }
-        if (hm % 5 == 0 && UsageHelper.hasAccess(this)) checkLimits(p, dk)
-        if (hm % 30 == 0) Updater.check(this)   // o'zi soatiga bir marta tekshiradi
-        if (hm % 2 == 0 && Family.role(this) == "parent" && Family.configured(this))
+        if (UsageHelper.hasAccess(this) && every("limits", 5, now)) checkLimits(p, dk)
+        if (every("update", 30, now)) Updater.check(this)   // o'zi soatiga bir marta tekshiradi
+        if (Family.role(this) == "parent" && Family.configured(this) && every("parent", 2, now))
             Thread { try { val l = Family.fetchChildren(this); Family.children = l; Family.checkAlerts(this, l) } catch (e: Exception) { } }.start()
         if (Family.role(this) == "child" && Family.configured(this))
             Thread { try { Family.pullControls(this) } catch (e: Exception) { } }.start()
-        if (hm % 5 == 0 && Family.role(this) == "child" && Family.configured(this))
+        if (Family.role(this) == "child" && Family.configured(this) && every("push", 5, now))
             Thread { try { Family.push(this) } catch (e: Exception) { } }.start()
         // faol daqiqalar: daqiqasiga 80+ qadam = o'rtacha jadallikdagi yurish (JSST hisobiga kiradi)
         val stepsNow = p.getInt("steps_$dk", 0)
-        if (stepsAtTick in 0..stepsNow && stepsNow - stepsAtTick >= 80)
-            p.edit().putInt("active_$dk", p.getInt("active_$dk", 0) + 1).apply()
+        if (stepsAtTick in 0..stepsNow) {
+            val d = stepsNow - stepsAtTick
+            val act = if (d >= 80 * gap) gap else if (gap > 1) d / 120 else 0
+            if (act > 0) p.edit().putInt("active_$dk", p.getInt("active_$dk", 0) + act).apply()
+        }
         stepsAtTick = stepsNow
 
         // 20-20-20: ekranga 20 daqiqa uzluksiz qaralsa, ko'zga dam
-        val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
-        if (pm.isInteractive) eyeRun++ else eyeRun = 0
+        if (pm.isInteractive && gap <= 2) eyeRun++ else eyeRun = 0
         if (p.getBoolean("eye_on", true) && eyeRun >= 20) {
             eyeRun = 0
             p.edit().putInt("eye_$dk", p.getInt("eye_$dk", 0) + 1).apply()
@@ -321,21 +350,25 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )
 
-    private fun createChannels() {
-        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-        nm.createNotificationChannel(NotificationChannel(CH_BG, "Fon rejimi", NotificationManager.IMPORTANCE_LOW))
-        val ch = NotificationChannel(CH_ALERT, "Salomatlik eslatmalari", NotificationManager.IMPORTANCE_HIGH)
-        ch.enableVibration(true)
-        nm.createNotificationChannel(ch)
-    }
+    private fun createChannels() = channels(this)
 
     companion object {
         const val CH_BG = "bg"
         const val CH_ALERT = "alert"
+
+        /** Bildirishnoma kanallari kuzatuv yoqilmasdan ham kerak bo'lishi mumkin. */
+        fun channels(c: Context) {
+            val nm = c.getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            nm.createNotificationChannel(NotificationChannel(CH_BG, "Fon rejimi", NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(NotificationChannel(CH_ALERT, "Salomatlik eslatmalari", NotificationManager.IMPORTANCE_HIGH).apply { enableVibration(true) })
+        }
+        private fun has(c: Context, perm: String) = c.checkSelfPermission(perm) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        fun hasLocation(c: Context) = has(c, android.Manifest.permission.ACCESS_FINE_LOCATION) || has(c, android.Manifest.permission.ACCESS_COARSE_LOCATION)
+        fun hasActivity(c: Context) = Build.VERSION.SDK_INT < 29 || has(c, android.Manifest.permission.ACTIVITY_RECOGNITION)
+
+        /** Joylashuv yoki qadam ruxsatidan bittasi yetarli: eslatmalar va qadam xaritasiz ham ishlaydi. */
         fun start(c: Context): Boolean {
-            val ok = c.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
-                c.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            if (!ok) return false
+            if (!hasLocation(c) && !hasActivity(c)) return false
             return try { c.startForegroundService(Intent(c, TrackerService::class.java)); true } catch (e: Exception) { false }
         }
         /** Xizmat so'nggi 5 daqiqada ishlaganmi (eslatmalar shu xizmatdan chiqadi). */
@@ -348,6 +381,27 @@ class TrackerService : Service(), SensorEventListener, LocationListener {
         fun stop(c: Context) {
             Store.prefs(c).edit().putBoolean("on", false).apply()
             c.stopService(Intent(c, TrackerService::class.java))
+            WakeReceiver.cancel(c)
         }
+    }
+}
+
+/**
+ * Telefon chuqur uyquga ketganda ham kuzatuvni ~10 daqiqada bir uyg'otadi. Busiz ekran o'chiq turganda
+ * eslatmalar kechikar, tizim xizmatni to'xtatsa esa u ilova ochilguncha qaytmas edi.
+ */
+class WakeReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) {
+        if (!Store.prefs(c).getBoolean("on", false)) return
+        TrackerService.start(c)
+        schedule(c)
+    }
+    companion object {
+        private fun pi(c: Context) = PendingIntent.getBroadcast(c, 60, Intent(c, WakeReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        fun schedule(c: Context) = try {
+            (c.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager)
+                .setAndAllowWhileIdle(android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP, android.os.SystemClock.elapsedRealtime() + 10 * 60_000L, pi(c))
+        } catch (e: Exception) { }
+        fun cancel(c: Context) = (c.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager).cancel(pi(c))
     }
 }

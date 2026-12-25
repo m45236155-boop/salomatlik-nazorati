@@ -93,6 +93,9 @@ object Family {
                     .putLong("fb_exp", now + (j.optString("expires_in", "3600").toLong() - 300) * 1000).apply()
                 return j.getString("id_token") to j.getString("user_id")
             }
+            // Vaqtinchalik server xatosida yangi akkaunt ochilmasin: aks holda telefon oilasini butunlay yo'qotadi
+            val gone = code == 400 && listOf("TOKEN_EXPIRED", "INVALID_REFRESH_TOKEN", "USER_NOT_FOUND", "USER_DISABLED").any { it in txt }
+            if (!gone) throw IllegalStateException("Server vaqtincha javob bermadi ($code). Birozdan keyin qayta urinib ko'ring.")
         }
         val (code, txt) = http("POST", "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=$key", "{\"returnSecureToken\":true}")
         if (code != 200) throw IllegalStateException("Firebase'ga kirib bo'lmadi ($code). Anonymous sign-in yoqilganini tekshiring.")
@@ -298,10 +301,26 @@ object Family {
         return md.digest(("salomatlik:" + pin).toByteArray()).joinToString("") { "%02x".format(it) }
     }
 
-    /** SOS: vaqt va joylashuvni darhol ota-onaga yuboradi. */
+    /** SOS: vaqt va joylashuvni darhol ota-onaga yuboradi. Internet bo'lmasa, ulanishi bilan o'zi yuboriladi. */
     fun sos(c: Context) {
         Store.prefs(c).edit().putLong("sos_at", System.currentTimeMillis()).apply()
         push(c)
+    }
+
+    /** Telefon biladigan eng yangi joylashuv (kuzatuv nuqtasi eskirgan bo'lsa kerak bo'ladi). */
+    private fun freshLocation(c: Context, after: Long): Store.Pt? = try {
+        val lm = c.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+        listOf("gps", "network", "passive").mapNotNull { lm.getLastKnownLocation(it) }.maxByOrNull { it.time }
+            ?.takeIf { it.time > after }?.let { Store.Pt(it.time, it.latitude, it.longitude, it.accuracy) }
+    } catch (e: Exception) { null }
+
+    /** Xatoni foydalanuvchiga tushunarli tilda. */
+    fun friendly(e: Exception): String = when (e) {
+        is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException -> "Internet yo'q. Ulanishni tekshirib, qayta urinib ko'ring."
+        is java.net.SocketTimeoutException -> "Internet sekin: javob kelmadi. Qayta urinib ko'ring."
+        is java.io.IOException -> "Internet xatosi. Qayta urinib ko'ring."
+        is IllegalStateException -> e.message ?: "Xato yuz berdi"
+        else -> "Kutilmagan xato. Qayta urinib ko'ring."
     }
 
     // ---------------- Ota-ona uchun ogohlantirishlar ----------------
@@ -394,7 +413,8 @@ object Family {
             f.put("unlocks", int(r.unlocks.toLong()))
             f.put("apps", arr(r.apps.take(15).map { map(JSONObject().put("label", str(it.label)).put("ms", int(it.ms)).put("pkg", str(it.pkg))) }))
         }
-        val last = pts.lastOrNull()
+        val tracked = pts.lastOrNull()
+        val last = (if (tracked == null || now - tracked.t > 5 * 60_000L) freshLocation(c, tracked?.t ?: (now - 86_400_000L)) else null) ?: tracked
         if (last != null) {
             f.put("lat", dbl(last.lat)).put("lon", dbl(last.lon)).put("locAt", ts(last.t))
         }

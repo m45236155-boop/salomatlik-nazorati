@@ -1,3 +1,26 @@
+## v2.2 — Tushunarli mashqlar va qulay ekranlar
+
+**Mashqlar**
+- Odamchalar to'liq qayta chizildi: yuzi, kiyimi, stul va gilamchasi bor. Ishlaydigan joy qizil rangda, harakat yo'nalishi strelka bilan ko'rsatiladi (29 xil harakat).
+- Har mashqda "1 → 2" rasmi: qanday turish va qayerga harakatlanish. Boshlashdan oldin har mashqni bosib ko'rish mumkin.
+- Mashqdan oldin 5 soniya tayyorgarlik, dam olishda keyingi mashq rasmi, qo'ng'iroq kelsa avtomatik pauza.
+- Kasb mashqlari ham jonli rasm bilan.
+
+**Qulaylik**
+- "Asosiy" sahifa qisqardi: eng muhimi birinchi. Maqsad, eslatmalar, ish jadvali va ruxsatlar bitta joyda: ⚙ Sozlamalar.
+- "Ilovani sozlash" kartasi nima yetishmayotganini birma-bir ko'rsatadi va bir bosishda tuzatadi.
+- Yozuvlar va tugmalar kattalashdi, vaqtlar "5 soat 20 daq" ko'rinishida. Yangi o'rnatganlar uchun qadam maqsadi 8 000 (sozlamalarda o'zgaradi).
+- Noto'g'ri ma'lumot kiritilsa, oyna yopilib ketmaydi va xato sababi yoziladi.
+
+**Tuzatildi**
+- Telefon o'chib-yonganda kunlik qadamlar yo'qolmaydi.
+- Android 14 da telefon qayta yoqilganda kuzatuv ishga tushmay qolishi; ekran o'chiq turganda eslatmalar kechikishi.
+- Tungi uyqu "o'tirgan vaqt" ga qo'shilmaydi; masofa GPS xatosi yoki mashinadagi yo'l hisobiga oshib ketmaydi.
+- Ota-ona qo'ygan limit to'siq ekranida ham to'g'ri ishlaydi; PIN 5 marta xato kiritilsa, 5 daqiqaga qulflanadi.
+- "Ish vaqtida yopiq" qoidasi o'zingiz kiritgan ish jadvaliga qaraydi.
+- Xarita yopilgandan keyin GPS ishlab, batareyani yeyishi; oila xaritasi har daqiqada joyidan qochishi.
+- Internet xatolari tushunarli tilda yoziladi, oila formasidagi yozuvlar o'chib ketmaydi.
+
 ## v2.1.1
 
 - Eslatmalar endi har doim bildirishnoma sifatida ham chiqadi: ba'zi telefonlar (Xiaomi, Redmi va boshqalar) to'liq ekran oynasini jim bloklagani uchun eslatma ko'rinmay qolardi.

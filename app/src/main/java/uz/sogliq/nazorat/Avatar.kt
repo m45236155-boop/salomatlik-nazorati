@@ -59,10 +59,18 @@ object Avatar {
         var sample = 1
         while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 320) sample *= 2
         val bmp = c.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) } ?: return false
+        // telefon kamerasi rasmni ko'pincha "yotqizib" saqlaydi: burilish belgisi hisobga olinadi
+        val deg = try {
+            c.contentResolver.openInputStream(uri)?.use {
+                when (android.media.ExifInterface(it).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) { 6 -> 90f; 3 -> 180f; 8 -> 270f; else -> 0f }
+            } ?: 0f
+        } catch (e: Exception) { 0f }
         val side = minOf(bmp.width, bmp.height)
-        val sq = Bitmap.createBitmap(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side)
+        val sq = Bitmap.createBitmap(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side,
+            android.graphics.Matrix().apply { postRotate(deg) }, true)
         val out = Bitmap.createScaledBitmap(sq, 320, 320, true)
         file(c).outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+        cache.remove("img")
         Store.prefs(c).edit().putString("avatar", "img").putLong("avatar_at", System.currentTimeMillis()).apply()
         return true
     }
@@ -85,7 +93,7 @@ object Avatar {
         val fl = FrameLayout(c)
         val r = c.dp(sizeDp * 0.32f).toFloat()
         val bmp: Bitmap? = when {
-            spec == "img" -> file(c).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
+            spec == "img" -> cache.getOrPut("img") { file(c).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) } }
             spec.startsWith("b64:") -> cache.getOrPut(spec) {
                 try { Base64.decode(spec.substring(4), Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size) } } catch (e: Exception) { null }
             }
