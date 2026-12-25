@@ -15,12 +15,16 @@ import uz.sogliq.nazorat.Ui.primaryButton
 import uz.sogliq.nazorat.Ui.text
 
 class BlockActivity : Activity() {
-    override fun onCreate(b: Bundle?) {
-        super.onCreate(b)
+    override fun onCreate(b: Bundle?) { super.onCreate(b); show() }
+
+    /** Ekran ochiq turganda boshqa ilova to'silsa, yozuvlar yangi ilovaga almashadi. */
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); intent = i; show() }
+
+    private fun show() {
         val pkg = intent.getStringExtra("pkg") ?: ""
         val p = Store.prefs(this)
         val label = try { packageManager.getApplicationInfo(pkg, 0).loadLabel(packageManager).toString() } catch (e: Exception) { pkg }
-        val rule = p.getInt("limit_$pkg", 0)
+        val rule = Guard.rule(this, pkg)          // ota-ona qo'ygan limit ham hisobga olinadi
 
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -43,7 +47,7 @@ class BlockActivity : Activity() {
             mode == "protect" -> "Himoyalangan sozlama" to "Ilovani o'chirish yoki himoyani bekor qilish uchun ota-ona PIN kodi kerak."
             mode == "all" -> "Telefon ota-ona tomonidan bloklangan" to "Hozir faqat qo'ng'iroq qilish mumkin. Ota-onangiz blokni ochganda telefon yana ishlaydi."
             rule == -2 -> "$label ota-ona tomonidan bloklangan" to "Bu ilovani ochish uchun ota-onangizdan so'rang."
-            rule == -1 -> "$label ish vaqtida yopiq" to "Ish soatlarida (du–ju, 8:00–19:00) bu ilova bloklangan. Ishingizga qayting 💪"
+            rule == -1 -> "$label ish vaqtida yopiq" to "Ish vaqtida bu ilova yopiladi" + (Schedule.today(this)?.let { " (bugun ${it.text()})" } ?: " (Du–Ju, 8:00–19:00)") + ". Ishingizga qayting 💪"
             else -> "$label uchun bugungi limit tugadi" to "Limit: $rule daqiqa. Ko'zlaringizga dam bering, biroz yuring 🚶"
         }
         col.addView(text(title, 23f, Color.WHITE, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(22), 0, 0) })
@@ -85,7 +89,7 @@ class BlockActivity : Activity() {
             .setView(FrameLayout(this).apply { setPadding(dp(24), dp(8), dp(24), 0); addView(f) })
             .setPositiveButton("Ochish") { _, _ ->
                 if (!Guard.checkPin(this, f.text.toString())) {
-                    android.widget.Toast.makeText(this, "PIN noto'g'ri", android.widget.Toast.LENGTH_SHORT).show(); return@setPositiveButton
+                    android.widget.Toast.makeText(this, Guard.pinError(this), android.widget.Toast.LENGTH_SHORT).show(); return@setPositiveButton
                 }
                 android.app.AlertDialog.Builder(this).setTitle("Qancha vaqtga?").setItems(opts) { _, w ->
                     val min = when (w) { 0 -> 15; 1 -> 60; else -> ((Store.dayStart(System.currentTimeMillis()) + 86_400_000L - System.currentTimeMillis()) / 60_000).toInt() }

@@ -19,15 +19,17 @@ import android.widget.TextView
 object Ui {
     val BG = Color.parseColor("#F3F6F5")
     val TEXT = Color.parseColor("#14262B")
-    val MUTED = Color.parseColor("#6B8580")
+    val MUTED = Color.parseColor("#546E69")
     val LINE = Color.parseColor("#EEF3F2")
-    val NAV_OFF = Color.parseColor("#93A8A3")
+    val NAV_OFF = Color.parseColor("#677F7A")
 
     val GREEN = Color.parseColor("#0F9D77")
+    val GREEN_D = Color.parseColor("#0B7F60")      // oq fonda o'qiladigan yashil matn
     val TEAL = Color.parseColor("#16B8A0")
     val BLUE = Color.parseColor("#1FA3D6")
     val MAP_BLUE = Color.parseColor("#1F7FD6")
     val ORANGE = Color.parseColor("#E5673A")
+    val ORANGE_D = Color.parseColor("#C04E22")     // oq matn yoki oq fonda o'qiladigan to'q sariq
     val ORANGE2 = Color.parseColor("#F08A4B")
     val AMBER = Color.parseColor("#F2B44A")
     val PURPLE = Color.parseColor("#7A6EE0")
@@ -53,6 +55,10 @@ object Ui {
     fun Context.dp(v: Number) = (v.toFloat() * resources.displayMetrics.density).toInt()
 
     fun rounded(color: Int, radiusPx: Float) = GradientDrawable().apply { setColor(color); cornerRadius = radiusPx }
+
+    /** Bosilganda to'lqin beradigan fon: qayer bosilishi mumkinligi seziladi. */
+    fun press(color: Int, radiusPx: Float): android.graphics.drawable.Drawable =
+        android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(Color.parseColor("#22000000")), rounded(color, radiusPx), rounded(Color.WHITE, radiusPx))
 
     fun gradient(colors: IntArray, radiusPx: Float = 0f) =
         GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply { cornerRadius = radiusPx }
@@ -96,8 +102,8 @@ object Ui {
 
     fun Context.squareButton(t: String, onClick: () -> Unit): TextView = text(t, 18f, GREEN, true).apply {
         gravity = Gravity.CENTER
-        background = rounded(LINE, dp(11).toFloat())
-        layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { leftMargin = dp(6) }
+        background = press(LINE, dp(13).toFloat())
+        layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(6) }
         setOnClickListener { onClick() }
     }
 

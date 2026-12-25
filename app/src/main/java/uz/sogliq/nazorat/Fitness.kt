@@ -10,7 +10,8 @@ import android.graphics.Color
 object Fitness {
     data class Step(val emoji: String, val name: String, val how: String, val seconds: Int, val rest: Boolean = false)
     data class Workout(val id: String, val emoji: String, val title: String, val sub: String, val colors: IntArray, val steps: List<Step>) {
-        val minutes get() = (steps.sumOf { it.seconds } + 59) / 60
+        val seconds get() = steps.sumOf { it.seconds }
+        val minutes get() = ((seconds + 30) / 60).coerceAtLeast(1)
         val poses get() = steps.count { !it.rest }
     }
 
@@ -36,7 +37,7 @@ object Fitness {
             Step("🌉", "Tos ko'prigi", "Chalqancha yotib, tizzalarni buking va tosni 12 marta sekin ko'tarib tushiring.", 45),
             Step("↪️", "Yotib burilish", "Chalqancha yotib, bukilgan tizzalarni bir tomonga, boshni teskari tomonga buring. Keyin almashtiring.", 60),
         )),
-        Workout("office", "💼", "Ofisda 5 daqiqa", "stulda bajariladi", intArrayOf(Color.parseColor("#2B86DE"), Ui.PURPLE_D), listOf(
+        Workout("office", "💼", "Ofisda qisqa mashq", "stulda bajariladi", intArrayOf(Color.parseColor("#2B86DE"), Ui.PURPLE_D), listOf(
             Step("🙆", "Bo'yin cho'zish", "Boshni o'ngga va chapga egib, har tomonda 15 soniya ushlang.", 30),
             Step("🔄", "Yelka aylantirish", "Yelkalarni oldinga va orqaga aylantiring.", 30),
             Step("🪑", "O'tirgan holda burilish", "Gavdani o'ngga burib 15 soniya, keyin chapga.", 30),
@@ -65,14 +66,23 @@ object Fitness {
             Step("🤸", "2-davra: otjimaniye", "Tizzada yoki oddiy otjimaniye.", 40),
             rest(),
             Step("🧱", "2-davra: planka", "Tanani to'g'ri ushlang.", 30),
-            Step("🧘", "Cho'zilish", "Oyoq va qo'llarni sekin cho'zing, nafasni tinchlantiring.", 60),
+            Step("🧘", "Cho'zilish", "Bir qo'lni tepaga ko'tarib, sekin yonga egiling. Tomonlarni almashtiring, nafasni tinchlantiring.", 60),
         )),
         Workout("breath", "🌬️", "1 daqiqalik nafas", "stress va charchoqqa qarshi", intArrayOf(Ui.TEAL, Ui.GREEN), listOf(
             Step("🌬️", "Nafas: 4-4-6", "4 soniya burundan nafas oling, 4 soniya ushlang, 6 soniya og'izdan chiqaring.", 70),
         )),
     )
 
+    /** Kasbga mos mashqlar (Guide) mashg'ulot ko'rinishida. */
+    fun forJob(c: Context): Workout {
+        val job = Guide.forProfession(Health.profile(c)?.profession ?: 10)
+        return Workout("job", "💼", "Kasb mashqlari", job.title, intArrayOf(Ui.PURPLE_D, Color.parseColor("#2B86DE")), job.exercises.map { Step("💼", it.name, it.how, it.seconds) })
+    }
+
     fun byId(id: String) = WORKOUTS.firstOrNull { it.id == id }
+
+    /** Mashg'ulot hisoblanishi uchun kamida yarmi bajarilishi kerak (⏭ bilan o'tkazib yuborish yulduz bermaydi). */
+    fun counts(w: Workout, seconds: Int) = seconds >= w.seconds / 2
 
     // ---------- natijalar ----------
     fun done(c: Context, w: Workout, seconds: Int) {
@@ -86,7 +96,7 @@ object Fitness {
             .putInt("stars", p.getInt("stars", 0) + if (w.id == "breath") 5 else 10)
         if (w.id == "breath") e.putInt("breath_$dk", p.getInt("breath_$dk", 0) + 1)
         // mashg'ulot faol daqiqa sifatida ham hisoblanadi (nafasdan tashqari)
-        if (w.id != "breath" && w.id != "office") e.putInt("active_$dk", p.getInt("active_$dk", 0) + mins)
+        if (w.id !in listOf("breath", "office", "job")) e.putInt("active_$dk", p.getInt("active_$dk", 0) + mins)
         e.apply()
     }
 
@@ -94,7 +104,7 @@ object Fitness {
 
     fun tasks(c: Context, dk: String = Store.dayKey()): List<Task> {
         val p = Store.prefs(c)
-        val goal = p.getInt("goal", 8000)
+        val goal = Store.goal(c)
         val steps = p.getInt("steps_$dk", 0)
         val wg = Health.waterGlasses(Health.profile(c))
         val water = p.getInt("water_$dk", 0)
@@ -125,7 +135,7 @@ object Fitness {
     fun badges(c: Context): List<Badge> {
         val p = Store.prefs(c)
         val totalSteps = p.all.filterKeys { it.startsWith("steps_") }.values.sumOf { (it as? Int) ?: 0 }
-        val km = totalSteps * 0.0009
+        val km = totalSteps * Store.stride(c) / 1000.0
         val wg = Health.waterGlasses(Health.profile(c))
         val waterDays = p.all.filterKeys { it.startsWith("water_") && it != "water_on" && it != "water_last" && it != "water_rem" }
             .values.count { ((it as? Int) ?: 0) >= wg }

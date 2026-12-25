@@ -135,7 +135,9 @@ object Health {
 
     fun deleteWeight(c: Context, t: Long) {
         val list = weights(c).filter { it.first != t }
-        Store.prefs(c).edit().putString("wlog", list.joinToString(";") { "${it.first}:${it.second}" }).apply()
+        val e = Store.prefs(c).edit().putString("wlog", list.joinToString(";") { "${it.first}:${it.second}" })
+        list.maxByOrNull { it.first }?.let { e.putFloat("pr_w", it.second) }       // profildagi vazn ham oxirgi yozuvga qaytadi
+        e.apply()
     }
 
     fun goalWeight(c: Context): Float? = Store.prefs(c).getFloat("pr_goal_w", 0f).takeIf { it > 0f }

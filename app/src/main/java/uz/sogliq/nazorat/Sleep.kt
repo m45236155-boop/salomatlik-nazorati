@@ -55,5 +55,5 @@ object Sleep {
         return best?.takeIf { it.ms >= 2 * 3_600_000L }
     }
 
-    fun fmt(ms: Long): String { val m = ms / 60_000; return "${m / 60} s ${m % 60} d" }
+    fun fmt(ms: Long) = UsageHelper.fmt(ms)
 }

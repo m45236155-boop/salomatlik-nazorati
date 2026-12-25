@@ -76,7 +76,9 @@ object Updater {
             try {
                 val r = fetchLatest()
                 p.edit().putLong("upd_checked", now).apply()
+                val prev = available?.version
                 available = if (r != null && newer(r.version, currentVersion(ctx))) r else null
+                if (available?.version != prev) { failed = false; if (!busy) status = null }
                 val rel = available
                 // bildirishnoma: har bir versiya uchun, eslatma sifatida kuniga ko'pi bilan 1 marta
                 if (rel != null && !busy && (p.getString("upd_notified", "") != rel.version || now - p.getLong("upd_notified_at", 0L) > 86_400_000L)) {

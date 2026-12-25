@@ -35,7 +35,9 @@ object Reminders {
         val intent = Intent(c, ReminderActivity::class.java).putExtra(ReminderActivity.KIND, kind).putExtra("idle", idle)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val interactive = (c.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
-        val canPopup = strong && strongEnabled(c) && Settings.canDrawOverlays(c)
+        // telefon qo'ng'irog'i yoki video suhbat paytida ekranni egallamaymiz — faqat bildirishnoma
+        val inCall = try { (c.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager).mode != android.media.AudioManager.MODE_NORMAL } catch (e: Exception) { false }
+        val canPopup = strong && !inCall && strongEnabled(c) && Settings.canDrawOverlays(c)
         if (kind == ReminderActivity.SIT && canPopup) p.edit().putLong("sit_popup", System.currentTimeMillis()).apply()
         // Bildirishnoma doim chiqadi: ba'zi telefonlar (Xiaomi, Redmi va boshqalar) fondan oyna ochishni
         // jim bloklaydi, shunda eslatma umuman ko'rinmay qolardi. To'liq ekran ochilsa, u bildirishnomani o'zi yopadi.
@@ -54,6 +56,7 @@ object Reminders {
         val at = p.getLong("pending_at", 0L)
         p.edit().remove("pending_reminder").apply()
         if (System.currentTimeMillis() - at > 3_600_000L || !Settings.canDrawOverlays(c)) return
+        if (kind == ReminderActivity.SIT && p.getLong("moved_at", 0L) > at) return          // shu orada yurib oldi
         if (kind == ReminderActivity.WATER && Health.water(c) >= Health.waterGlasses(Health.profile(c))) return
         try {
             c.startActivity(Intent(c, ReminderActivity::class.java).putExtra(ReminderActivity.KIND, kind)
@@ -63,7 +66,7 @@ object Reminders {
     }
 
     private fun notify(c: Context, kind: String, idle: Int, title: String, text: String, intent: Intent) {
-        val open = PendingIntent.getActivity(c, 30 + kind.hashCode() % 10, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val open = PendingIntent.getActivity(c, ReminderActivity.nid(kind), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val b = Notification.Builder(c, TrackerService.CH_ALERT)
             .setSmallIcon(R.drawable.ic_stat)
             .setColor(when (kind) { ReminderActivity.WATER -> Ui.BLUE; ReminderActivity.SIT -> Ui.ORANGE; else -> Ui.GREEN })
@@ -75,6 +78,6 @@ object Reminders {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             b.addAction(Notification.Action.Builder(null, "+1 stakan ichdim", add).build())
         }
-        (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(ReminderActivity.NID, b.build())
+        (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(ReminderActivity.nid(kind), b.build())
     }
 }
