@@ -1,3 +1,8 @@
+## v2.3 — Yangi logotip
+
+- Ilova yangi ikonka oldi: Florvo oilasining yashil barglari.
+- Ilova ochilayotganda ekranda uning ikonkasi chiqadi.
+
 ## v2.2 — Tushunarli mashqlar va qulay ekranlar
 
 **Mashqlar**

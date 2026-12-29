@@ -81,6 +81,7 @@ class MainActivity : Activity() {
     }
 
     override fun onCreate(b: Bundle?) {
+        setTheme(android.R.style.Theme_Material_Light_NoActionBar) // ochilish ekranidan keyin oddiy ko'rinish
         super.onCreate(b)
         val cfg = Configuration.getInstance()
         cfg.userAgentValue = packageName

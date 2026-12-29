@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ilova ochilayotganda: o'rtada ilova ikonkasi (Android 12+ da buni tizimning o'zi ko'rsatadi) -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><color android:color="#FFFFFF"/></item>
+    <item android:width="120dp" android:height="120dp" android:gravity="center" android:drawable="@drawable/florvo_icon"/>
+</layer-list>
