@@ -107,4 +107,17 @@ class CoreTest {
         c.recreate()
         assertEquals(3, f.get(c.get()))
     }
+
+    @Test fun florvoGuliOchiladi() {
+        val a = Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        val d = Florvo.show(a)
+        fun all(v: android.view.View): List<android.view.View> = listOf(v) + ((v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).flatMap { all(g.getChildAt(it)) } } ?: emptyList())
+        fun find(t: String) = all(d.window!!.decorView).first { (it as? android.widget.TextView)?.text?.toString() == t }
+        find("Hammasi").performClick()
+        assertNotNull(find("Beshta ilova, bitta gul"))
+        find("Orqaga").performClick()
+        all(d.window!!.decorView).first { it.contentDescription == "Tenderix" }.performClick()
+        assertFalse(d.isShowing)
+        assertEquals("https://sites.google.com/view/tenderix", Shadows.shadowOf(a).nextStartedActivity.dataString)
+    }
 }

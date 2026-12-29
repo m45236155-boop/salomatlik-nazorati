@@ -1,3 +1,7 @@
+## v2.4 — Florvo guli
+
+- Sahifalarning yuqori burchagida Florvo guli: bosilsa, barglaridan boshqa ilovalar (Buxoro Transport, Lazurit Sarhadi, Tenderix, Zeyvo) ochiladi.
+
 ## v2.3 — Yangi logotip
 
 - Ilova yangi ikonka oldi: Florvo oilasining yashil barglari.

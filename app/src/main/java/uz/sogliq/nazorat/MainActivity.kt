@@ -329,6 +329,8 @@ class MainActivity : Activity() {
             })
         }
         if (settings) top.addView(circleBtn(R.drawable.ic_settings, "Sozlamalar") { this@MainActivity.sub = "settings"; render() }.apply { (layoutParams as LinearLayout.LayoutParams).leftMargin = dp(8) })
+        // Florvo guli: bosh sahifalarda, o'ng yuqori burchakda (o'tgan kunlarda o'rnini "Bugunga" tugmasi oladi)
+        if (this.sub.isEmpty() && (!dateNav || dayOffset == 0)) top.addView(Florvo.button(this), LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(8) })
         col.addView(top)
         col.addView(text(title, 26f, Color.WHITE, true).apply { setPadding(0, dp(10), 0, 0) })
         col.addView(text(sub, 14f, Color.parseColor("#F2FFFFFF")).apply { setPadding(0, dp(2), 0, 0) })
